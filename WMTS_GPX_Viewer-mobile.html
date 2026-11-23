@@ -974,7 +974,8 @@ function updateWMTSPickList(){
 }
 
 function addWMTSLayer(layer){
-  const style=layer.styles[0]||'default',tms=layer.tmsLinks[0]||'GoogleMapsCompatible';
+  const style=layer.styles[0]||'default';
+  const tms=layer.tmsLinks.find(t=>/GoogleMapsCompatible|3857|900913/i.test(t))||layer.tmsLinks[0]||'GoogleMapsCompatible';
   const fmt=layer.formats.find(f=>f.includes('png')||f.includes('jpeg'))||layer.formats[0]||'image/png';
   const{baseUrl,resourceUrls,kvpUrl}=wmtsMeta;
   let tileUrl;
