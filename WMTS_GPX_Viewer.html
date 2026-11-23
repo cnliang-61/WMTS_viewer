@@ -900,11 +900,14 @@ function updateWMTSPickList() {
 }
 
 function addWMTSLayer(layer) {
-  const style=layer.styles[0]||'default', tms=layer.tmsLinks[0]||'GoogleMapsCompatible';
-  const fmt=layer.formats.find(f=>f.includes('png')||f.includes('jpeg'))||layer.formats[0]||'image/png';
-  const {baseUrl,resourceUrls,kvpUrl}=wmtsMeta;
+  const style = layer.styles[0] || 'default';
+  const tms = layer.tmsLinks.find(t => /GoogleMapsCompatible|3857|900913/i.test(t))
+           || layer.tmsLinks[0]
+           || 'GoogleMapsCompatible';
+  const fmt = layer.formats.find(f => f.includes('png') || f.includes('jpeg')) || layer.formats[0] || 'image/png';
+  const {baseUrl, resourceUrls, kvpUrl} = wmtsMeta;
   let tileUrl;
-  if(resourceUrls[layer.id]){
+  if (resourceUrls[layer.id]) {
     tileUrl=resourceUrls[layer.id].replace('{TileMatrix}','{z}').replace('{TileRow}','{y}').replace('{TileCol}','{x}').replace('{Style}',style).replace('{TileMatrixSet}',tms);
   }else{tileUrl=buildWMTSTileUrl(kvpUrl||baseUrl,layer.id,style,tms,fmt);}
   addTileLayerToMap(tileUrl, layer.title, 'wmts');
