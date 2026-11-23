@@ -883,7 +883,8 @@ function updWMTS(s){
   });
 }
 function addWMTS(s,ly){
-  const sty=ly.styles[0]||'default',tms=ly.tms[0]||'GoogleMapsCompatible';
+  const sty=ly.styles[0]||'default';
+  const tms=ly.tms.find(t=>/GoogleMapsCompatible|3857|900913/i.test(t))||ly.tms[0]||'GoogleMapsCompatible';
   const fmt=ly.fmts.find(f=>f.includes('png')||f.includes('jpeg'))||ly.fmts[0]||'image/png';
   const{bu,ru,kv}=S[s].wm;
   let url;
