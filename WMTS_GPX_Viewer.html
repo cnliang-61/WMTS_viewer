@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>地圖瀏覽器 網頁版</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<title>地圖瀏覽器 網頁版 (OpenLayers 全坐標系自動重投影版)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v10.3.1/ol.css"/>
+<script src="https://cdn.jsdelivr.net/npm/ol@v10.3.1/dist/ol.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap');
 
@@ -24,6 +25,7 @@
   --warn:    #f59e0b;
   --danger:  #ef4444;
   --gpx:     #ff6b35;
+  --wms:     #a78bfa;
   --font-ui: 'Noto Sans TC', sans-serif;
   --font-mono:'Space Mono', monospace;
 }
@@ -182,9 +184,11 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 .lyr-info { flex:1; min-width:0; }
 .lyr-name { font-size:16px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .lyr-url-txt { font-family:var(--font-mono); font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
-.lyr-badge { font-size:12px; padding:1px 5px; border-radius:3px; font-weight:600; margin-left:3px; vertical-align:middle; }
+.lyr-badge { font-size:11px; padding:1px 5px; border-radius:3px; font-weight:600; margin-left:3px; vertical-align:middle; }
 .lyr-badge-wmts { background:rgba(59,130,246,.2); color:#7ab3ff; }
 .lyr-badge-xyz  { background:rgba(6,182,212,.2);  color:#22d3ee; }
+.lyr-badge-wms  { background:rgba(167,139,250,.2); color:#a78bfa; }
+.lyr-badge-crs  { background:rgba(34,197,94,.18); color:#4ade80; font-family:var(--font-mono); font-size:10px; }
 .del-btn { width:20px; height:20px; border-radius:4px; border:1px solid transparent; background:transparent; color:var(--muted); cursor:pointer; font-size:16px; display:flex; align-items:center; justify-content:center; flex-shrink:0; opacity:0; transition:all .15s; }
 .lyr-item:hover .del-btn { opacity:1; }
 .del-btn:hover { background:var(--danger); border-color:var(--danger); color:#fff; }
@@ -195,7 +199,6 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 
 /* ── WMTS layer picker ── */
 .wmts-pick-list { padding:4px 6px 6px; }
-/* when wmts-pick-list also has sb-scroll, let sb-scroll padding take over */
 .wmts-pick-list.sb-scroll { padding:6px; }
 .wmts-pick-item { display:flex; align-items:center; gap:7px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); margin-bottom:3px; cursor:pointer; background:var(--panel2); transition:all .15s; font-size:14.7px; }
 .wmts-pick-item:hover { border-color:var(--accent); background:rgba(59,130,246,.06); }
@@ -232,7 +235,7 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 
 /* ── Locate button ── */
 .locate-btn {
-  position:absolute; z-index:1000; right:16px; bottom:16px;
+  position:absolute; z-index:1000; right:16px; bottom:32px;
   width:42px; height:42px; border-radius:50%;
   border:1px solid var(--border); background:var(--panel); color:var(--text);
   display:flex; align-items:center; justify-content:center;
@@ -247,7 +250,7 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 @keyframes locateSpin { to { transform:rotate(360deg); } }
 
 /* ── User location dot ── */
-.user-dot-wrap { width:20px; height:20px; position:relative; }
+.user-dot-wrap { width:20px; height:20px; position:relative; pointer-events:none; }
 .user-dot-pulse {
   position:absolute; top:50%; left:50%; width:20px; height:20px;
   margin:-10px 0 0 -10px; border-radius:50%; background:rgba(59,130,246,.45);
@@ -274,21 +277,82 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 .toast.err { border-color:var(--danger); color:var(--danger); }
 .toast.ok  { border-color:var(--success); color:var(--success); }
 
-/* ── Leaflet overrides ── */
-.leaflet-container { background:var(--bg); }
-.leaflet-control-zoom { border:1px solid var(--border) !important; border-radius:8px !important; overflow:hidden; box-shadow:0 4px 20px rgba(0,0,0,.4) !important; }
-.leaflet-control-zoom a { background:var(--panel) !important; color:var(--text) !important; border-color:var(--border) !important; width:30px !important; height:30px !important; line-height:30px !important; }
-.leaflet-control-zoom a:hover { background:rgba(59,130,246,.2) !important; color:var(--accent) !important; }
-.leaflet-control-attribution { background:rgba(13,15,20,.85) !important; color:var(--muted) !important; font-size:12px !important; }
-.leaflet-control-attribution a { color:var(--accent2) !important; }
-.leaflet-control-scale-line { background:rgba(13,15,20,.8) !important; border-color:var(--muted) !important; color:var(--muted) !important; font-size:12px !important; }
+/* ── OpenLayers UI overrides (matching dark theme) ── */
+.ol-zoom {
+  top: 12px; left: 12px;
+  background: transparent !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 20px rgba(0,0,0,.4) !important;
+  padding: 0 !important;
+}
+.ol-zoom button {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--border) !important;
+  width: 30px !important; height: 30px !important;
+  font-size: 16px !important; font-weight: 400 !important;
+  cursor: pointer; margin: 0 !important; border-radius: 0 !important;
+}
+.ol-zoom button:last-child { border-bottom: none !important; }
+.ol-zoom button:hover { background: rgba(59,130,246,.2) !important; color: var(--accent) !important; }
+.ol-attribution {
+  background: rgba(13,15,20,.85) !important;
+  color: var(--muted) !important;
+  font-size: 11px !important;
+  border-radius: 4px 0 0 0 !important;
+}
+.ol-attribution a { color: var(--accent2) !important; }
+.ol-attribution button { color: var(--text) !important; background: transparent !important; }
+.ol-scale-line {
+  background: rgba(13,15,20,.8) !important;
+  border-radius: 4px !important;
+  padding: 2px 4px !important;
+  bottom: 8px !important; left: 12px !important;
+}
+.ol-scale-line-inner {
+  border-color: var(--muted) !important;
+  color: var(--muted) !important;
+  font-size: 11px !important;
+  font-family: var(--font-mono) !important;
+}
 
-/* GPX popup */
-.leaflet-popup-content-wrapper { background:var(--panel) !important; border:1px solid var(--border) !important; border-radius:8px !important; color:var(--text) !important; box-shadow:0 4px 20px rgba(0,0,0,.5) !important; font-family:var(--font-ui) !important; font-size:16px !important; }
-.leaflet-popup-tip { background:var(--panel) !important; }
-.leaflet-popup-close-button { color:var(--muted) !important; }
-.gpx-pop-title { font-weight:700; font-size:17.3px; margin-bottom:6px; color:var(--gpx); }
-.gpx-pop-row { display:flex; justify-content:space-between; gap:10px; margin-bottom:3px; }
+/* ── OpenLayers Popup (Overlay) ── */
+.ol-popup {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  color: var(--text);
+  box-shadow: 0 4px 20px rgba(0,0,0,.55);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  min-width: 190px;
+  max-width: 300px;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: auto;
+  z-index: 2500;
+}
+.ol-popup::after {
+  content: '';
+  position: absolute;
+  bottom: -7px; left: 50%;
+  transform: translateX(-50%);
+  border-width: 7px 7px 0;
+  border-style: solid;
+  border-color: var(--panel) transparent transparent;
+}
+.ol-popup-closer {
+  position: absolute; top: 6px; right: 8px;
+  text-decoration: none; color: var(--muted);
+  font-size: 14px; cursor: pointer; line-height: 1;
+}
+.ol-popup-closer:hover { color: var(--text); }
+.gpx-pop-title { font-weight:700; font-size:16.5px; margin-bottom:6px; color:var(--gpx); padding-right:16px; }
+.gpx-pop-row { display:flex; justify-content:space-between; gap:10px; margin-bottom:3px; font-size:14px; }
 .gpx-pop-key { color:var(--muted); }
 .gpx-pop-val { font-weight:600; }
 
@@ -311,24 +375,6 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 .btn-mymaps-del:hover { background:rgba(239,68,68,.15); }
 
 /* ── WMS ── */
---wms: #a78bfa;
-.lyr-badge-wms { background:rgba(167,139,250,.2); color:#a78bfa; }
-.wms-card { border-radius:7px; border:1px solid rgba(167,139,250,.3); margin-bottom:4px; padding:8px 10px; background:var(--panel2); }
-.wms-card-hd { display:flex; align-items:center; gap:7px; margin-bottom:4px; }
-.wms-dot { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
-.wms-card-name { font-size:16px; font-weight:600; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); }
-.wms-card-del { width:20px; height:20px; border-radius:4px; border:1px solid transparent; background:transparent; color:var(--muted); cursor:pointer; font-size:16px; display:flex; align-items:center; justify-content:center; opacity:0; transition:all .15s; }
-.wms-card:hover .wms-card-del { opacity:1; }
-.wms-card-del:hover { background:var(--danger); border-color:var(--danger); color:#fff; }
-.wms-card-url { font-family:var(--font-mono); font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:5px; }
-.wms-card-meta { font-size:12px; color:var(--muted); margin-bottom:5px; }
-.wms-card-meta span { color:#a78bfa; font-family:var(--font-mono); }
-.wms-card-actions { display:flex; gap:4px; }
-.wms-act-btn { flex:1; height:22px; border-radius:4px; font-size:13.3px; cursor:pointer; border:1px solid; font-family:var(--font-ui); }
-.btn-wms-fit { border-color:rgba(167,139,250,.4); background:rgba(167,139,250,.1); color:#a78bfa; }
-.btn-wms-fit:hover { background:rgba(167,139,250,.2); }
-.btn-wms-del { border-color:rgba(239,68,68,.35); background:transparent; color:var(--danger); }
-.btn-wms-del:hover { background:rgba(239,68,68,.15); }
 .wms-pick-item { display:flex; align-items:center; gap:7px; padding:6px 8px; border-radius:6px; border:1px solid var(--border); margin-bottom:3px; cursor:pointer; background:var(--panel2); transition:all .15s; font-size:14.7px; }
 .wms-pick-item:hover { border-color:#a78bfa; background:rgba(167,139,250,.06); }
 .wms-pick-item.added { border-color:rgba(34,197,94,.4); background:rgba(34,197,94,.05); opacity:.7; cursor:default; }
@@ -348,7 +394,7 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 <header>
   <div class="logo">🗺地圖瀏覽器網頁版</div>
   <div class="hd-div"></div>
-  <div style="font-size:14.7px;color:var(--muted)">底圖：臺灣通用電子地圖</div>
+  <div style="font-size:14.7px;color:var(--muted)">底圖：臺灣通用電子地圖（OpenLayers 即時重投影引擎）</div>
   <div class="coords-display"><span id="latVal">—</span> , <span id="lngVal">—</span></div>
 </header>
 
@@ -511,6 +557,11 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
         <circle cx="12" cy="12" r="8"></circle>
       </svg>
     </button>
+    <!-- Popup container for OpenLayers Overlay -->
+    <div id="popup" class="ol-popup" style="display:none;">
+      <a href="#" id="popup-closer" class="ol-popup-closer">✕</a>
+      <div id="popup-content"></div>
+    </div>
   </div>
 
 </div>
@@ -526,25 +577,103 @@ header { display:flex; align-items:center; gap:12px; padding:0 16px; height:48px
 
 <script>
 // ─────────────────────────────────────────────
-// Constants
+// Constants & CRS Registration (Proj4 + OpenLayers)
 const TILE_COLORS = ['#3b82f6','#06b6d4','#22c55e','#f59e0b','#a855f7','#ef4444','#ec4899','#14b8a6'];
 const GPX_COLORS  = ['#ff6b35','#ffd166','#06d6a0','#118ab2','#e040fb','#f72585','#4cc9f0'];
 
-// ── Map ──────────────────────────────────────
-const map = L.map('map', { center:[23.6978,120.9605], zoom:8 });
-L.control.scale({ imperial:false, position:'bottomleft' }).addTo(map);
-L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}').addTo(map);
+// 註冊常用國家/區域坐標系，讓 OpenLayers 能夠進行跨坐標系即時重投影 (On-the-fly Reprojection)
+proj4.defs([
+  ['EPSG:3826', '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:3825', '+proj=tmerc +lat_0=0 +lon_0=119 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:3067', '+proj=utm +zone=35 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:2326', '+proj=tmerc +lat_0=22.31213333333334 +lon_0=114.1785555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.24365,-1.15883,-1.09425 +units=m +no_defs'],
+  ['EPSG:8433', '+proj=tmerc +lat_0=22.21239722222222 +lon_0=113.5364694444444 +k=1 +x_0=20000 +y_0=20000 +ellps=intl +units=m +no_defs']
+]);
+ol.proj.proj4.register(proj4);
 
-map.on('mousemove', e => {
-  document.getElementById('latVal').textContent = e.latlng.lat.toFixed(5);
-  document.getElementById('lngVal').textContent = e.latlng.lng.toFixed(5);
+// ── Map (OpenLayers) ──────────────────────────
+const baseEmapLayer = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+    crossOrigin: 'anonymous',
+    attributions: '臺灣通用電子地圖'
+  }),
+  zIndex: 0
+});
+
+const map = new ol.Map({
+  target: 'map',
+  layers: [baseEmapLayer],
+  view: new ol.View({
+    center: ol.proj.fromLonLat([120.9605, 23.6978]),
+    zoom: 8,
+    maxZoom: 21
+  }),
+  controls: ol.control.defaults.defaults({ attributionOptions: { collapsible: true } }).extend([
+    new ol.control.ScaleLine({ units: 'metric' })
+  ])
+});
+
+// Popup Overlay
+const popupContainer = document.getElementById('popup');
+const popupContent   = document.getElementById('popup-content');
+const popupCloser    = document.getElementById('popup-closer');
+const popupOverlay   = new ol.Overlay({
+  element: popupContainer,
+  autoPan: { animation: { duration: 200 } }
+});
+map.addOverlay(popupOverlay);
+
+popupCloser.onclick = function(e) {
+  e.preventDefault();
+  popupOverlay.setPosition(undefined);
+  popupContainer.style.display = 'none';
+  return false;
+};
+
+map.on('singleclick', evt => {
+  let hitFeature = null;
+  map.forEachFeatureAtPixel(evt.pixel, feature => {
+    if (feature.get('popupHtml')) {
+      hitFeature = feature;
+      return true;
+    }
+  }, { hitTolerance: 6 });
+
+  if (hitFeature) {
+    popupContent.innerHTML = hitFeature.get('popupHtml');
+    popupContainer.style.display = 'block';
+    popupOverlay.setPosition(evt.coordinate);
+  } else {
+    popupOverlay.setPosition(undefined);
+    popupContainer.style.display = 'none';
+  }
+});
+
+map.on('pointermove', evt => {
+  if (evt.dragging) return;
+  const [lng, lat] = ol.proj.toLonLat(evt.coordinate);
+  document.getElementById('latVal').textContent = lat.toFixed(5);
+  document.getElementById('lngVal').textContent = lng.toFixed(5);
+
+  const hit = map.hasFeatureAtPixel(evt.pixel, {
+    layerFilter: l => l.get('interactive') === true,
+    hitTolerance: 6
+  });
+  map.getTargetElement().style.cursor = hit ? 'pointer' : '';
+});
+
+map.getView().on('change:resolution', () => {
+  const z = map.getView().getZoom();
+  if (z !== undefined) document.getElementById('zoomVal').textContent = Math.round(z);
 });
 
 // ── Geolocation (blue dot) ─────────────────────
 let geoWatchId      = null;
 let geoLocating     = false;
-let geoUserMarker   = null;
-let geoAccuracyCirc = null;
+let geoUserOverlay  = null;
+let geoAccuracyFeat = null;
+let geoAccuracyLyr  = null;
 let geoCenteredOnce = false;
 
 function toggleLocate() {
@@ -576,44 +705,52 @@ function stopLocate() {
   if (geoWatchId !== null) { navigator.geolocation.clearWatch(geoWatchId); geoWatchId = null; }
   const btn = document.getElementById('locateBtn');
   btn.classList.remove('locating', 'active');
-  if (geoUserMarker)   { map.removeLayer(geoUserMarker);   geoUserMarker = null; }
-  if (geoAccuracyCirc) { map.removeLayer(geoAccuracyCirc); geoAccuracyCirc = null; }
+  if (geoUserOverlay) { map.removeOverlay(geoUserOverlay); geoUserOverlay = null; }
+  if (geoAccuracyLyr) { map.removeLayer(geoAccuracyLyr);   geoAccuracyLyr = null; geoAccuracyFeat = null; }
 }
 
 function onGeoFound(pos) {
   const { latitude, longitude, accuracy } = pos.coords;
-  const latlng = [latitude, longitude];
+  const coord = ol.proj.fromLonLat([longitude, latitude]);
   const btn = document.getElementById('locateBtn');
   btn.classList.remove('locating');
   btn.classList.add('active');
 
-  if (!geoUserMarker) {
-    geoUserMarker = L.marker(latlng, {
-      icon: L.divIcon({
-        className: '',
-        html: '<div class="user-dot-wrap"><div class="user-dot-pulse"></div><div class="user-dot-core"></div></div>',
-        iconSize: [20, 20],
-        iconAnchor: [10, 10]
-      }),
-      zIndexOffset: 3000,
-      interactive: false
-    }).addTo(map);
-  } else {
-    geoUserMarker.setLatLng(latlng);
+  if (!geoUserOverlay) {
+    const el = document.createElement('div');
+    el.innerHTML = '<div class="user-dot-wrap"><div class="user-dot-pulse"></div><div class="user-dot-core"></div></div>';
+    geoUserOverlay = new ol.Overlay({
+      element: el,
+      positioning: 'center-center',
+      stopEvent: false
+    });
+    map.addOverlay(geoUserOverlay);
   }
+  geoUserOverlay.setPosition(coord);
 
-  if (!geoAccuracyCirc) {
-    geoAccuracyCirc = L.circle(latlng, {
-      radius: accuracy, color: '#3b82f6', weight: 1,
-      fillColor: '#3b82f6', fillOpacity: 0.12, interactive: false
-    }).addTo(map);
+  const meterRadius = accuracy / Math.cos(latitude * Math.PI / 180);
+  if (!geoAccuracyLyr) {
+    geoAccuracyFeat = new ol.Feature(new ol.geom.Circle(coord, meterRadius));
+    geoAccuracyLyr = new ol.layer.Vector({
+      source: new ol.source.Vector({ features: [geoAccuracyFeat] }),
+      style: new ol.style.Style({
+        stroke: new ol.style.Stroke({ color: '#3b82f6', width: 1 }),
+        fill: new ol.style.Fill({ color: 'rgba(59,130,246,0.12)' })
+      }),
+      zIndex: 2900
+    });
+    map.addLayer(geoAccuracyLyr);
   } else {
-    geoAccuracyCirc.setLatLng(latlng);
-    geoAccuracyCirc.setRadius(accuracy);
+    geoAccuracyFeat.setGeometry(new ol.geom.Circle(coord, meterRadius));
   }
 
   if (!geoCenteredOnce) {
-    map.setView(latlng, Math.max(map.getZoom(), 16));
+    const view = map.getView();
+    view.animate({
+      center: coord,
+      zoom: Math.max(view.getZoom() || 8, 16),
+      duration: 400
+    });
     geoCenteredOnce = true;
   }
 }
@@ -628,18 +765,17 @@ function onGeoError(err) {
   else if (err.code === 3) msg = '定位逾時，請重試';
   toast(msg, 'err');
 }
-map.on('zoomend', () => { document.getElementById('zoomVal').textContent = map.getZoom(); });
 
 // ── State ─────────────────────────────────────
-let tileLayers   = [];   // { id, name, url, type:'wmts'|'xyz', lLayer, visible, opacity, color }
-let wmtsAvail    = [];   // parsed WMTS layers (not yet added to map)
-let wmtsMeta     = {};   // { baseUrl, resourceUrls, kvpUrl }
-let gpxTracks    = [];   // { id, name, color, layerGroup, stats, bounds }
-let myMapsLayers = [];   // { id, name, url, color, layerGroup, bounds }
-let tileUid      = 1;
-let gpxColorIdx  = 0;
+let tileLayers     = [];
+let wmtsAvail      = [];
+let wmtsMeta       = {};
+let gpxTracks      = [];
+let myMapsLayers   = [];
+let tileUid        = 1;
+let gpxColorIdx    = 0;
 let myMapsColorIdx = 0;
-let activeLayerId= null;
+let activeLayerId  = null;
 
 // ── Mode tabs ─────────────────────────────────
 let currentMode = 'wmts';
@@ -665,7 +801,7 @@ let _tt;
 function toast(msg, type='') {
   const el = document.getElementById('toast');
   el.textContent = msg; el.className = 'toast show ' + type;
-  clearTimeout(_tt); _tt = setTimeout(() => { el.className = 'toast'; }, 2600);
+  clearTimeout(_tt); _tt = setTimeout(() => { el.className = 'toast'; }, 2800);
 }
 
 // ── Info bar active URL ────────────────────────
@@ -676,12 +812,13 @@ function updateInfoBar() {
     const detail = lyr.type === 'wms'
       ? `${lyr.baseUrl}  ▸  ${lyr.layerName}`
       : lyr.url;
-    el.innerHTML = `<em>${lyr.name}</em>　<span style="color:var(--muted)">[${lyr.type.toUpperCase()}]</span>　${detail}`;
+    const crsTag = lyr.crsLabel ? ` <span style="color:#4ade80">[${lyr.crsLabel}]</span>` : '';
+    el.innerHTML = `<em>${lyr.name}</em> <span style="color:var(--muted)">[${lyr.type.toUpperCase()}]</span>${crsTag} ${detail}`;
   } else el.textContent = '— 請加入圖層 —';
 }
 
 // ══════════════════════════════════════════════
-//  TILE LAYERS (WMTS + XYZ shared render)
+//  TILE LAYERS (WMTS + XYZ + WMS shared render)
 // ══════════════════════════════════════════════
 
 function renderTileList() {
@@ -694,12 +831,13 @@ function renderTileList() {
   }
 
   list.innerHTML = '';
-  // Display order: top of list = highest layer (last in array)
   [...tileLayers].reverse().forEach(l => {
     const isActive = l.id === activeLayerId;
     const wrap = document.createElement('div');
     wrap.className = 'lyr-item' + (isActive ? ' active' : '');
     wrap.dataset.id = l.id;
+
+    const crsBadge = l.crsLabel ? `<span class="lyr-badge lyr-badge-crs">${l.crsLabel}</span>` : '';
 
     wrap.innerHTML = `
       <div class="lyr-row">
@@ -707,9 +845,10 @@ function renderTileList() {
         <div class="lyr-vis ${l.visible?'on':''}" style="color:${l.color};border-color:${l.color}"
           title="顯示/隱藏" onclick="toggleTileVis(${l.id},event)"></div>
         <div class="lyr-info">
-          <div class="lyr-name">
+          <div class="lyr-name" title="${l.name}">
             ${l.name}
             <span class="lyr-badge ${l.type==='wmts'?'lyr-badge-wmts':l.type==='wms'?'lyr-badge-wms':'lyr-badge-xyz'}">${l.type.toUpperCase()}</span>
+            ${crsBadge}
           </div>
           <div class="lyr-url-txt" title="${l.url}">${l.url}</div>
         </div>
@@ -732,6 +871,7 @@ function renderTileList() {
   });
 
   initDragSort(list);
+  syncMapZOrder();
   updateInfoBar();
 }
 
@@ -739,20 +879,21 @@ function toggleTileVis(id, e) {
   e.stopPropagation();
   const l = tileLayers.find(x => x.id===id); if (!l) return;
   l.visible = !l.visible;
-  if (l.visible) l.lLayer.addTo(map); else map.removeLayer(l.lLayer);
+  l.olLayer.setVisible(l.visible);
   renderTileList();
 }
 function setTileOpacity(id, val) {
   const l = tileLayers.find(x => x.id===id); if (!l) return;
-  l.opacity = val/100; l.lLayer.setOpacity(l.opacity);
+  l.opacity = val/100;
+  l.olLayer.setOpacity(l.opacity);
   const el = document.getElementById('ov_'+id); if (el) el.textContent = val+'%';
 }
 function removeTileLayer(id, e) {
   e.stopPropagation();
   const idx = tileLayers.findIndex(x => x.id===id); if (idx<0) return;
   const lyr = tileLayers[idx];
-  map.removeLayer(lyr.lLayer); tileLayers.splice(idx,1);
-  // If it was a WMS layer, also remove from wmsLayers tracker and refresh picker
+  map.removeLayer(lyr.olLayer);
+  tileLayers.splice(idx,1);
   if (lyr.type === 'wms') {
     const wi = wmsLayers.findIndex(w => w.id === id);
     if (wi >= 0) wmsLayers.splice(wi, 1);
@@ -762,14 +903,12 @@ function removeTileLayer(id, e) {
   renderTileList(); updateWMTSPickList(); toast('圖層已移除');
 }
 
-function addTileLayerToMap(url, name, type, opts={}) {
+function addTileLayerObject(olLayer, name, url, type, extra={}) {
   const color = TILE_COLORS[tileLayers.length % TILE_COLORS.length];
-  const lOpts = { maxZoom:20, tileSize:256, opacity:1, attribution:name, ...opts };
-  const lLayer = L.tileLayer(url, lOpts).addTo(map);
-  gpxTracks.forEach(t => t.layerGroup.bringToFront()); // keep GPX on top
-  myMapsLayers.forEach(m => m.layerGroup.bringToFront()); // keep My Maps on top
   const id = tileUid++;
-  tileLayers.push({ id, name, url, type, lLayer, visible:true, opacity:1, color });
+  olLayer.setZIndex(10 + tileLayers.length);
+  map.addLayer(olLayer);
+  tileLayers.push({ id, name, url, type, olLayer, visible:true, opacity:1, color, ...extra });
   activeLayerId = id;
   renderTileList();
   return id;
@@ -788,95 +927,154 @@ function addXYZLayer() {
   const raw  = document.getElementById('xyzUrl').value.trim();
   let   name = document.getElementById('xyzName').value.trim();
   if (!raw) { toast('請輸入圖磚 URL','err'); return; }
-  const url  = normalizeXYZ(raw);
+  let url  = normalizeXYZ(raw);
   if (!url.includes('{x}')||!url.includes('{y}')||!url.includes('{z}')) {
     toast('URL 需包含 {x}、{y}、{z}','err'); return;
   }
   if (!name) name = '圖層 ' + tileUid;
-  const opts = {};
+
   if (url.includes('{s}')) {
-    if (/google\.com/.test(url))   opts.subdomains=['0','1','2','3'];
-    else if (/tianditu/.test(url)) opts.subdomains=['0','1','2','3','4','5','6','7'];
-    else                           opts.subdomains=['a','b','c'];
+    if (/google\.com/.test(url))   url = url.replace('{s}', '{0-3}');
+    else if (/tianditu/.test(url)) url = url.replace('{s}', '{0-7}');
+    else                           url = url.replace('{s}', '{a-c}');
   }
-  addTileLayerToMap(url, name, 'xyz', opts);
+
+  const olLayer = new ol.layer.Tile({
+    source: new ol.source.XYZ({
+      url: url,
+      crossOrigin: 'anonymous',
+      maxZoom: 20
+    })
+  });
+
+  addTileLayerObject(olLayer, name, url, 'xyz', { crsLabel: 'EPSG:3857' });
   document.getElementById('xyzUrl').value = '';
   document.getElementById('xyzName').value = '';
   toast(`✓ 已加入：${name}`,'ok');
 }
 
 // ══════════════════════════════════════════════
-//  WMTS MODE
+//  WMTS MODE (OpenLayers 原生 GetCapabilities 解析 + 自動重投影)
 // ══════════════════════════════════════════════
 
-function getText(el, tag) { const n=el.querySelector(tag); return n?n.textContent.trim():''; }
-
-function parseCapabilities(xmlText) {
-  const xml=new DOMParser().parseFromString(xmlText,'text/xml'), layers=[];
-  xml.querySelectorAll('Layer').forEach(layer=>{
-    const id=getText(layer,'Identifier')||getText(layer,'ows\\:Identifier'); if(!id)return;
-    const title=getText(layer,'Title')||getText(layer,'ows\\:Title')||id;
-    const abstract=getText(layer,'Abstract')||getText(layer,'ows\\:Abstract')||'';
-    const formats=[...layer.querySelectorAll('Format')].map(f=>f.textContent.trim());
-    const tmsLinks=[...layer.querySelectorAll('TileMatrixSetLink')].map(t=>getText(t,'TileMatrixSet')||getText(t,'ows\\:TileMatrixSet'));
-    const styles=[...layer.querySelectorAll('Style')].map(s=>getText(s,'Identifier')||getText(s,'ows\\:Identifier'));
-    let bbox=null;
-    const bboxEl=layer.querySelector('WGS84BoundingBox')||layer.querySelector('BoundingBox');
-    if(bboxEl){const lc=getText(bboxEl,'LowerCorner'),uc=getText(bboxEl,'UpperCorner');if(lc&&uc){const[x0,y0]=lc.split(' ').map(Number),[x1,y1]=uc.split(' ').map(Number);bbox=[[y0,x0],[y1,x1]];}}
-    layers.push({id,title,abstract,formats,tmsLinks,styles,bbox});
-  });
-  const resourceUrls={};
-  xml.querySelectorAll('ResourceURL').forEach(r=>{const l=r.closest('Layer');if(!l)return;const id=getText(l,'Identifier')||getText(l,'ows\\:Identifier');if(!resourceUrls[id])resourceUrls[id]=r.getAttribute('template');});
-  const opEl=xml.querySelector('OperationsMetadata Operation[name="GetTile"]')||xml.querySelector('Operation[name="GetTile"]');
-  let kvpUrl='';if(opEl){const g=opEl.querySelector('Get');if(g)kvpUrl=g.getAttribute('xlink:href')||'';}
-  return{layers,resourceUrls,kvpUrl};
+function normalizeCrsCode(rawCrs) {
+  if (!rawCrs) return 'EPSG:3857';
+  const upper = rawCrs.toUpperCase();
+  if (upper.includes('3857') || upper.includes('900913')) return 'EPSG:3857';
+  if (upper.includes('4326') || upper.includes('CRS84'))  return 'EPSG:4326';
+  const m = upper.match(/EPSG[:/]+(\d+)/);
+  return m ? `EPSG:${m[1]}` : rawCrs;
 }
 
-function buildWMTSTileUrl(baseUrl,layerId,style,tms,format){
-  const url=baseUrl.split('?')[0].replace(/\/+$/,'');
-  if(url.includes('{TileMatrix}')||url.includes('{z}'))return url;
-  return`${url}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${encodeURIComponent(layerId)}&STYLE=${encodeURIComponent(style||'default')}&TILEMATRIXSET=${encodeURIComponent(tms||'GoogleMapsCompatible')}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${encodeURIComponent(format||'image/png')}`;
+function sanitizeWmtsXmlForOL(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+  const getVal = (el, localName) => {
+    for (const c of el.children) {
+      if (c.localName === localName) return c.textContent.trim();
+    }
+    return '';
+  };
+
+  [...doc.getElementsByTagName('*')].filter(el => el.localName === 'TileMatrixSet').forEach(tms => {
+    const crs = getVal(tms, 'SupportedCRS').toUpperCase();
+    const is4326 = crs.includes('4326') && !crs.includes('CRS84');
+    if (!is4326) return;
+    [...tms.getElementsByTagName('*')].filter(el => el.localName === 'TopLeftCorner').forEach(tlc => {
+      const parts = tlc.textContent.trim().split(/\s+/).map(Number);
+      if (parts.length === 2 && Math.abs(parts[0]) > 90 && Math.abs(parts[1]) <= 90) {
+        tlc.textContent = `${parts[1]} ${parts[0]}`;
+      }
+    });
+  });
+
+  return new XMLSerializer().serializeToString(doc);
+}
+
+function parseWMTSMetadata(xmlText) {
+  const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+  const getVal = (el, localName) => {
+    for (const child of el.children) {
+      if (child.localName === localName) return child.textContent.trim();
+    }
+    return '';
+  };
+
+  const tmsCrsMap = {};
+  [...xml.getElementsByTagName('*')].filter(el => el.localName === 'TileMatrixSet').forEach(tmsEl => {
+    const id = getVal(tmsEl, 'Identifier');
+    const crs = getVal(tmsEl, 'SupportedCRS');
+    if (id) tmsCrsMap[id] = normalizeCrsCode(crs);
+  });
+
+  const layers = [];
+  [...xml.getElementsByTagName('*')].filter(el => el.localName === 'Layer').forEach(layer => {
+    const id = getVal(layer, 'Identifier');
+    if (!id) return;
+    const title = getVal(layer, 'Title') || id;
+    const tmsLinks = [...layer.getElementsByTagName('*')]
+      .filter(c => c.localName === 'TileMatrixSet')
+      .map(t => t.textContent.trim());
+
+    let bbox4326 = null;
+    const bboxEl = [...layer.children].find(c => c.localName === 'WGS84BoundingBox' || c.localName === 'BoundingBox');
+    if (bboxEl) {
+      const lc = getVal(bboxEl, 'LowerCorner'), uc = getVal(bboxEl, 'UpperCorner');
+      if (lc && uc) {
+        const [a0, b0] = lc.split(/\s+/).map(Number);
+        const [a1, b1] = uc.split(/\s+/).map(Number);
+        if (Math.abs(a0) > 90 || Math.abs(a1) > 90) {
+          bbox4326 = [a0, b0, a1, b1];
+        } else if (Math.abs(b0) > 90 || Math.abs(b1) > 90) {
+          bbox4326 = [b0, a0, b1, a1];
+        } else {
+          bbox4326 = [a0, b0, a1, b1];
+        }
+      }
+    }
+    layers.push({ id, title, tmsLinks, bbox4326 });
+  });
+
+  return { layers, tmsCrsMap };
 }
 
 async function fetchCapabilities(url) {
-  // 1. 先嘗試直接連線（支援 CORS 的伺服器可省下一次代理請求）
   try {
     const r = await fetch(url, { mode: 'cors', signal: AbortSignal.timeout(8000) });
     if (r.ok) return await r.text();
   } catch (_) {}
 
-  // 2. 改走你自己的 Cloudflare Worker 代理
   const enc = encodeURIComponent(url);
   const myWorkerUrl = `https://wmts-cors-proxy.cnliang61.workers.dev/?url=${enc}`;
-
   const r = await fetch(myWorkerUrl, { signal: AbortSignal.timeout(12000) });
-  if (r.ok) {
-    return await r.text();
-  }
+  if (r.ok) return await r.text();
 
   throw new Error(`無法取得 Capabilities (HTTP ${r.status})`);
 }
 
 async function loadWMTS() {
   let url = document.getElementById('wmtsUrl').value.trim();
-  if (!url) { toast('請輸入 WMTS 網址','err'); return; }
+  if (!url) { toast('請輸入 WMTS 網址', 'err'); return; }
   const capUrl = url.includes('?')
-    ? (url.toLowerCase().includes('getcapabilities')?url:url+'&SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0')
-    : url+'?SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0';
+    ? (url.toLowerCase().includes('getcapabilities') ? url : url + '&SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0')
+    : url + '?SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0';
 
   toast('正在解析 WMTS…');
   try {
-    const xmlText = await fetchCapabilities(capUrl);
-    const {layers,resourceUrls,kvpUrl} = parseCapabilities(xmlText);
+    const rawXml = await fetchCapabilities(capUrl);
+    const cleanXml = sanitizeWmtsXmlForOL(rawXml);
+    const parser = new ol.format.WMTSCapabilities();
+    const capsObj = parser.read(cleanXml);
+    const { layers, tmsCrsMap } = parseWMTSMetadata(cleanXml);
+
     if (!layers.length) throw new Error('未找到圖層');
     wmtsAvail = layers;
-    wmtsMeta  = { baseUrl:url, resourceUrls, kvpUrl };
+    wmtsMeta  = { baseUrl: url, capsObj, tmsCrsMap };
     document.getElementById('wmtsCount').textContent = layers.length;
     updateWMTSPickList();
-    toast(`✓ 解析完成，共 ${layers.length} 個圖層`,'ok');
-  } catch(err) {
-    toast('解析失敗：'+err.message,'err');
-    document.getElementById('wmtsPickList').innerHTML=`<div class="wmts-empty" style="color:var(--danger)">⚠️ ${err.message}</div>`;
+    toast(`✓ 解析完成，共 ${layers.length} 個圖層`, 'ok');
+  } catch (err) {
+    toast('解析失敗：' + err.message, 'err');
+    document.getElementById('wmtsPickList').innerHTML = `<div class="wmts-empty" style="color:var(--danger)">⚠️ ${err.message}</div>`;
   }
 }
 
@@ -888,7 +1086,7 @@ function updateWMTSPickList() {
   }
   list.innerHTML='';
   wmtsAvail.forEach(layer => {
-    const added = tileLayers.some(l => l.url && l.url.includes(layer.id));
+    const added = tileLayers.some(l => l.layerId === layer.id && l.type === 'wmts');
     const item  = document.createElement('div');
     item.className = 'wmts-pick-item' + (added?' added':'');
     item.innerHTML = `
@@ -900,20 +1098,48 @@ function updateWMTSPickList() {
 }
 
 function addWMTSLayer(layer) {
-  const style = layer.styles[0] || 'default';
-  const tms = layer.tmsLinks.find(t => /GoogleMapsCompatible|3857|900913/i.test(t))
-           || layer.tmsLinks[0]
-           || 'GoogleMapsCompatible';
-  const fmt = layer.formats.find(f => f.includes('png') || f.includes('jpeg')) || layer.formats[0] || 'image/png';
-  const {baseUrl, resourceUrls, kvpUrl} = wmtsMeta;
-  let tileUrl;
-  if (resourceUrls[layer.id]) {
-    tileUrl=resourceUrls[layer.id].replace('{TileMatrix}','{z}').replace('{TileRow}','{y}').replace('{TileCol}','{x}').replace('{Style}',style).replace('{TileMatrixSet}',tms);
-  }else{tileUrl=buildWMTSTileUrl(kvpUrl||baseUrl,layer.id,style,tms,fmt);}
-  addTileLayerToMap(tileUrl, layer.title, 'wmts');
-  if(layer.bbox){try{map.fitBounds(layer.bbox);}catch(_){}}
+  const { baseUrl, capsObj, tmsCrsMap } = wmtsMeta;
+  const preferredTms = layer.tmsLinks.find(t => /GoogleMapsCompatible|3857|900913/i.test(t))
+                    || layer.tmsLinks[0];
+
+  const options = ol.source.WMTS.optionsFromCapabilities(capsObj, {
+    layer: layer.id,
+    matrixSet: preferredTms
+  });
+
+  if (!options) {
+    toast(`無法建立 WMTS 圖層規格：${layer.title}`, 'err');
+    return;
+  }
+
+  if ((!options.urls || !options.urls.length) && !options.url) {
+    options.url = baseUrl.split('?')[0];
+  }
+  options.crossOrigin = 'anonymous';
+
+  const source = new ol.source.WMTS(options);
+  const projCode = source.getProjection() ? source.getProjection().getCode() : (tmsCrsMap[preferredTms] || 'EPSG:3857');
+
+  const olLayer = new ol.layer.Tile({
+    source: source
+  });
+
+  const displayUrl = (options.urls && options.urls[0]) || options.url || baseUrl;
+  addTileLayerObject(olLayer, layer.title, displayUrl, 'wmts', {
+    layerId: layer.id,
+    crsLabel: projCode
+  });
+
+  if (layer.bbox4326 && Math.abs(layer.bbox4326[1]) <= 85 && Math.abs(layer.bbox4326[3]) <= 85) {
+    try {
+      const ext3857 = ol.proj.transformExtent(layer.bbox4326, 'EPSG:4326', 'EPSG:3857');
+      map.getView().fit(ext3857, { padding: [30, 30, 30, 30], maxZoom: 16, duration: 500 });
+    } catch (_) {}
+  }
+
   updateWMTSPickList();
-  toast(`✓ 已加入：${layer.title}`,'ok');
+  const reprojectNote = projCode !== 'EPSG:3857' ? `（已自動重投影 ${projCode} → 3857）` : '';
+  toast(`✓ 已加入：${layer.title}${reprojectNote}`, 'ok');
 }
 
 // ══════════════════════════════════════════════
@@ -932,52 +1158,119 @@ function handleGpxFiles(files){
   [...files].forEach(f=>{const r=new FileReader();r.onload=e=>parseAndAddGpx(f.name,e.target.result);r.readAsText(f);});
 }
 
-function parseAndAddGpx(filename,xmlText){
-  const xml=new DOMParser().parseFromString(xmlText,'text/xml');
-  const color=GPX_COLORS[gpxColorIdx%GPX_COLORS.length]; gpxColorIdx++;
-  const trackName=xml.querySelector('name')?.textContent?.trim()||filename.replace(/\.gpx$/i,'');
-
-  const allSegments=[];
-  xml.querySelectorAll('trk trkseg').forEach(seg=>{
-    const pts=[...seg.querySelectorAll('trkpt')].map(pt=>({lat:parseFloat(pt.getAttribute('lat')),lon:parseFloat(pt.getAttribute('lon')),ele:parseFloat(pt.querySelector('ele')?.textContent??0),time:pt.querySelector('time')?.textContent??null})).filter(p=>!isNaN(p.lat)&&!isNaN(p.lon));
-    if(pts.length)allSegments.push(pts);
+function createCircleBadgeStyle(emoji, bgColor, radius) {
+  return new ol.style.Style({
+    image: new ol.style.Circle({
+      radius: radius,
+      fill: new ol.style.Fill({ color: bgColor }),
+      stroke: new ol.style.Stroke({ color: '#ffffff', width: 2 })
+    }),
+    text: new ol.style.Text({
+      text: emoji,
+      font: 'bold 11px "Noto Sans TC", sans-serif',
+      fill: new ol.style.Fill({ color: emoji === 'W' ? '#000000' : '#ffffff' }),
+      offsetY: 0.5
+    })
   });
-  xml.querySelectorAll('rte').forEach(rte=>{
-    const pts=[...rte.querySelectorAll('rtept')].map(pt=>({lat:parseFloat(pt.getAttribute('lat')),lon:parseFloat(pt.getAttribute('lon')),ele:parseFloat(pt.querySelector('ele')?.textContent??0),time:null})).filter(p=>!isNaN(p.lat)&&!isNaN(p.lon));
-    if(pts.length)allSegments.push(pts);
+}
+
+function parseAndAddGpx(filename, xmlText) {
+  const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+  const color = GPX_COLORS[gpxColorIdx % GPX_COLORS.length]; gpxColorIdx++;
+  const trackName = xml.querySelector('name')?.textContent?.trim() || filename.replace(/\.gpx$/i, '');
+
+  const allSegments = [];
+  xml.querySelectorAll('trk trkseg').forEach(seg => {
+    const pts = [...seg.querySelectorAll('trkpt')].map(pt => ({
+      lat: parseFloat(pt.getAttribute('lat')),
+      lon: parseFloat(pt.getAttribute('lon')),
+      ele: parseFloat(pt.querySelector('ele')?.textContent ?? 0),
+      time: pt.querySelector('time')?.textContent ?? null
+    })).filter(p => !isNaN(p.lat) && !isNaN(p.lon));
+    if (pts.length) allSegments.push(pts);
   });
-  const waypoints=[...xml.querySelectorAll('wpt')].map(wpt=>({lat:parseFloat(wpt.getAttribute('lat')),lon:parseFloat(wpt.getAttribute('lon')),name:wpt.querySelector('name')?.textContent?.trim()??'',ele:parseFloat(wpt.querySelector('ele')?.textContent??0)})).filter(p=>!isNaN(p.lat)&&!isNaN(p.lon));
+  xml.querySelectorAll('rte').forEach(rte => {
+    const pts = [...rte.querySelectorAll('rtept')].map(pt => ({
+      lat: parseFloat(pt.getAttribute('lat')),
+      lon: parseFloat(pt.getAttribute('lon')),
+      ele: parseFloat(pt.querySelector('ele')?.textContent ?? 0),
+      time: null
+    })).filter(p => !isNaN(p.lat) && !isNaN(p.lon));
+    if (pts.length) allSegments.push(pts);
+  });
+  const waypoints = [...xml.querySelectorAll('wpt')].map(wpt => ({
+    lat: parseFloat(wpt.getAttribute('lat')),
+    lon: parseFloat(wpt.getAttribute('lon')),
+    name: wpt.querySelector('name')?.textContent?.trim() ?? '',
+    ele: parseFloat(wpt.querySelector('ele')?.textContent ?? 0)
+  })).filter(p => !isNaN(p.lat) && !isNaN(p.lon));
 
-  const allPts=allSegments.flat();
-  if(!allPts.length&&!waypoints.length){toast(`「${filename}」無有效軌跡點`,'err');return;}
+  const allPts = allSegments.flat();
+  if (!allPts.length && !waypoints.length) { toast(`「${filename}」無有效軌跡點`, 'err'); return; }
 
-  const lg=L.layerGroup();
-  allSegments.forEach(seg=>{
-    const ll=seg.map(p=>[p.lat,p.lon]);
-    L.polyline(ll,{color:'#000',weight:5,opacity:0.2,lineJoin:'round',lineCap:'round'}).addTo(lg);
-    L.polyline(ll,{color,weight:3,opacity:0.95,lineJoin:'round',lineCap:'round'}).addTo(lg);
+  const vectorSource = new ol.source.Vector();
+
+  allSegments.forEach(seg => {
+    const coords = seg.map(p => ol.proj.fromLonLat([p.lon, p.lat]));
+    const lineGeom = new ol.geom.LineString(coords);
+
+    const shadowFeat = new ol.Feature({ geometry: lineGeom });
+    shadowFeat.setStyle(new ol.style.Style({
+      stroke: new ol.style.Stroke({ color: 'rgba(0,0,0,0.28)', width: 5, lineCap: 'round', lineJoin: 'round' })
+    }));
+
+    const lineFeat = new ol.Feature({ geometry: lineGeom });
+    lineFeat.setStyle(new ol.style.Style({
+      stroke: new ol.style.Stroke({ color: color, width: 3, lineCap: 'round', lineJoin: 'round' })
+    }));
+
+    vectorSource.addFeatures([shadowFeat, lineFeat]);
   });
 
-  const mkIcon=(emoji,bg)=>L.divIcon({html:`<div style="width:24px;height:24px;border-radius:50%;background:${bg};border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:14.7px;box-shadow:0 2px 8px rgba(0,0,0,.5)">${emoji}</div>`,className:'',iconSize:[24,24],iconAnchor:[12,12]});
+  if (allPts.length) {
+    const s = allPts[0], e = allPts[allPts.length - 1];
+    const startFeat = new ol.Feature({
+      geometry: new ol.geom.Point(ol.proj.fromLonLat([s.lon, s.lat])),
+      popupHtml: gpxPopup('▶ 起點', trackName, s)
+    });
+    startFeat.setStyle(createCircleBadgeStyle('▶', '#22c55e', 11));
+    vectorSource.addFeature(startFeat);
 
-  if(allPts.length){
-    const s=allPts[0],e=allPts[allPts.length-1];
-    L.marker([s.lat,s.lon],{icon:mkIcon('▶','#22c55e'),zIndexOffset:2000}).bindPopup(gpxPopup('▶ 起點',trackName,s)).addTo(lg);
-    if(s.lat!==e.lat||s.lon!==e.lon) L.marker([e.lat,e.lon],{icon:mkIcon('■','#ef4444'),zIndexOffset:2000}).bindPopup(gpxPopup('■ 終點',trackName,e)).addTo(lg);
+    if (s.lat !== e.lat || s.lon !== e.lon) {
+      const endFeat = new ol.Feature({
+        geometry: new ol.geom.Point(ol.proj.fromLonLat([e.lon, e.lat])),
+        popupHtml: gpxPopup('■ 終點', trackName, e)
+      });
+      endFeat.setStyle(createCircleBadgeStyle('■', '#ef4444', 11));
+      vectorSource.addFeature(endFeat);
+    }
   }
-  waypoints.forEach(wpt=>{
-    const icon=L.divIcon({html:`<div style="width:20px;height:20px;border-radius:50%;background:#ffd166;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#000;box-shadow:0 1px 5px rgba(0,0,0,.4)">W</div>`,className:'',iconSize:[20,20],iconAnchor:[10,10]});
-    L.marker([wpt.lat,wpt.lon],{icon,zIndexOffset:1900}).bindPopup(`<div class="gpx-pop-title">📍 ${wpt.name||'航點'}</div><div class="gpx-pop-row"><span class="gpx-pop-key">座標</span><span class="gpx-pop-val">${wpt.lat.toFixed(5)}, ${wpt.lon.toFixed(5)}</span></div>${wpt.ele?`<div class="gpx-pop-row"><span class="gpx-pop-key">海拔</span><span class="gpx-pop-val">${wpt.ele.toFixed(0)} m</span></div>`:''}`).addTo(lg);
+
+  waypoints.forEach(wpt => {
+    const wptFeat = new ol.Feature({
+      geometry: new ol.geom.Point(ol.proj.fromLonLat([wpt.lon, wpt.lat])),
+      popupHtml: `<div class="gpx-pop-title">📍 ${wpt.name || '航點'}</div><div class="gpx-pop-row"><span class="gpx-pop-key">座標</span><span class="gpx-pop-val">${wpt.lat.toFixed(5)}, ${wpt.lon.toFixed(5)}</span></div>${wpt.ele ? `<div class="gpx-pop-row"><span class="gpx-pop-key">海拔</span><span class="gpx-pop-val">${wpt.ele.toFixed(0)} m</span></div>` : ''}`
+    });
+    wptFeat.setStyle(createCircleBadgeStyle('W', '#ffd166', 10));
+    vectorSource.addFeature(wptFeat);
   });
 
-  lg.addTo(map);
-  const stats=computeStats(allPts);
-  const allLL=[...allPts.map(p=>[p.lat,p.lon]),...waypoints.map(p=>[p.lat,p.lon])];
-  const bounds=allLL.length?L.latLngBounds(allLL):null;
-  const id='gpx-'+Date.now()+'-'+Math.random().toString(36).slice(2,6);
-  gpxTracks.push({id,name:trackName,color,layerGroup:lg,stats,bounds});
-  renderGpxList(); if(bounds)map.fitBounds(bounds,{padding:[30,30]});
-  toast(`✓ 已載入 GPX：${trackName}（${stats.distKm} km）`,'ok');
+  const olLayer = new ol.layer.Vector({
+    source: vectorSource,
+    zIndex: 2000
+  });
+  olLayer.set('interactive', true);
+  map.addLayer(olLayer);
+
+  const stats = computeStats(allPts);
+  const extent = vectorSource.getExtent();
+  const id = 'gpx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+  gpxTracks.push({ id, name: trackName, color, olLayer, stats, extent });
+  renderGpxList();
+  if (extent && !ol.extent.isEmpty(extent)) {
+    map.getView().fit(extent, { padding: [30, 30, 30, 30], duration: 400 });
+  }
+  toast(`✓ 已載入 GPX：${trackName}（${stats.distKm} km）`, 'ok');
 }
 
 function gpxPopup(label,track,pt){return`<div class="gpx-pop-title">${label}</div><div class="gpx-pop-row"><span class="gpx-pop-key">軌跡</span><span class="gpx-pop-val">${track}</span></div>${pt.ele?`<div class="gpx-pop-row"><span class="gpx-pop-key">海拔</span><span class="gpx-pop-val">${pt.ele.toFixed(0)} m</span></div>`:''}${pt.time?`<div class="gpx-pop-row"><span class="gpx-pop-key">時間</span><span class="gpx-pop-val">${fmtTime(pt.time)}</span></div>`:''}`;
@@ -1012,8 +1305,8 @@ function renderGpxList(){
     list.appendChild(card);
   });
 }
-function fitGpx(id){const t=gpxTracks.find(t=>t.id===id);if(t?.bounds)map.fitBounds(t.bounds,{padding:[30,30]});}
-function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)return;map.removeLayer(gpxTracks[i].layerGroup);gpxTracks.splice(i,1);renderGpxList();toast('GPX 軌跡已移除');}
+function fitGpx(id){const t=gpxTracks.find(t=>t.id===id);if(t?.extent && !ol.extent.isEmpty(t.extent))map.getView().fit(t.extent,{padding:[30,30,30,30],duration:400});}
+function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)return;map.removeLayer(gpxTracks[i].olLayer);gpxTracks.splice(i,1);renderGpxList();toast('GPX 軌跡已移除');}
 
 // ══════════════════════════════════════════════
 //  DRAG-TO-REORDER (desktop — mouse events)
@@ -1022,9 +1315,9 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
 (function () {
   let dragging  = false;
   let srcId     = null;
-  let ghost     = null;   // floating clone that follows cursor
+  let ghost     = null;
   let offsetX   = 0, offsetY = 0;
-  let lastTarget = null;  // last hovered .lyr-item
+  let lastTarget = null;
 
   function getList() { return document.getElementById('tileList'); }
 
@@ -1047,7 +1340,6 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
     offsetY = mouseY - rect.top;
   }
 
-  // Attach mousedown only to the drag handle
   function bindHandle(handle) {
     handle.addEventListener('mousedown', e => {
       if (e.button !== 0) return;
@@ -1069,7 +1361,6 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
     ghost.style.left = (e.clientX - offsetX) + 'px';
     ghost.style.top  = (e.clientY - offsetY) + 'px';
 
-    // Hide ghost temporarily to hit-test what's underneath
     ghost.style.visibility = 'hidden';
     const el = document.elementFromPoint(e.clientX, e.clientY);
     ghost.style.visibility = '';
@@ -1091,15 +1382,12 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
     if (!dragging) return;
     dragging = false;
 
-    // Remove ghost
     if (ghost) { ghost.remove(); ghost = null; }
 
-    // Remove ghost styling from source item
     const list = getList();
     const srcItem = list.querySelector(`.lyr-item[data-id="${srcId}"]`);
     if (srcItem) srcItem.classList.remove('dragging-ghost');
 
-    // Perform reorder if there's a valid target
     if (lastTarget) {
       const targetId = parseInt(lastTarget.dataset.id);
       const onTop    = lastTarget.classList.contains('drag-over-top');
@@ -1110,11 +1398,10 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
         const [moved] = tileLayers.splice(srcIdx, 1);
         const newTgtIdx = tileLayers.findIndex(l => l.id === targetId);
         if (newTgtIdx >= 0) {
-          // UI top = higher z = later in array → insert after target when dropping on top
           tileLayers.splice(onTop ? newTgtIdx + 1 : newTgtIdx, 0, moved);
           syncMapZOrder();
         } else {
-          tileLayers.splice(srcIdx, 0, moved); // restore if target gone
+          tileLayers.splice(srcIdx, 0, moved);
         }
       }
     } else {
@@ -1126,9 +1413,6 @@ function removeGpx(id){const i=gpxTracks.findIndex(t=>t.id===id);if(i===-1)retur
     renderTileList();
   });
 
-  // Re-bind after every render
-  const _origRender = renderTileList;
-  // initDragSort is called at the end of renderTileList — just expose bindHandle
   window._bindDragHandle = bindHandle;
 })();
 
@@ -1136,14 +1420,12 @@ function initDragSort(list) {
   list.querySelectorAll('.drag-handle').forEach(h => window._bindDragHandle(h));
 }
 
-// Sync Leaflet z-order to match tileLayers array order (index 0 = bottom)
 function syncMapZOrder() {
-  tileLayers.forEach(l => { if (l.visible) l.lLayer.bringToFront(); });
-  // GPX and My Maps always on very top
-  if (typeof gpxTracks !== 'undefined')
-    gpxTracks.forEach(t => t.layerGroup.bringToFront());
-  if (typeof myMapsLayers !== 'undefined')
-    myMapsLayers.forEach(m => m.layerGroup.bringToFront());
+  tileLayers.forEach((l, idx) => {
+    l.olLayer.setZIndex(10 + idx);
+  });
+  myMapsLayers.forEach((m, idx) => m.olLayer.setZIndex(1500 + idx));
+  gpxTracks.forEach((t, idx) => t.olLayer.setZIndex(2000 + idx));
 }
 
 // ══════════════════════════════════════════════
@@ -1161,8 +1443,8 @@ function histSave(type, list) {
 }
 function histAdd(type, url) {
   if (!url) return;
-  let list = histLoad(type).filter(u => u !== url);  // remove duplicate
-  list.unshift(url);                                  // newest first
+  let list = histLoad(type).filter(u => u !== url);
+  list.unshift(url);
   if (list.length > HIST_MAX) list = list.slice(0, HIST_MAX);
   histSave(type, list);
 }
@@ -1216,7 +1498,6 @@ function toggleHist(type, e) {
   e.stopPropagation();
   const dd = document.getElementById('hist-' + type);
   const isOpen = dd.classList.contains('open');
-  // Close all dropdowns first
   document.querySelectorAll('.hist-dropdown.open').forEach(el => el.classList.remove('open'));
   if (!isOpen) { renderHistDropdown(type); dd.classList.add('open'); }
 }
@@ -1227,24 +1508,10 @@ function pickHist(type, url) {
   document.querySelectorAll('.hist-dropdown.open').forEach(el => el.classList.remove('open'));
 }
 
-function delHist(e, type, url) {
-  e.stopPropagation();
-  histDel(type, url);
-  renderHistDropdown(type);
-}
-
-function clearHist(e, type) {
-  e.stopPropagation();
-  histSave(type, []);
-  renderHistDropdown(type);
-}
-
-// Close dropdowns when clicking outside
 document.addEventListener('click', () => {
   document.querySelectorAll('.hist-dropdown.open').forEach(el => el.classList.remove('open'));
 });
 
-// ── Patch loadWMTS and addXYZLayer to record URLs ──
 const _origLoadWMTS = loadWMTS;
 loadWMTS = async function() {
   const url = document.getElementById('wmtsUrl').value.trim();
@@ -1259,7 +1526,6 @@ addXYZLayer = function() {
   if (url) histAdd('xyz', url);
 };
 
-// ── Enter keys ────────────────────────────────
 document.getElementById('wmtsUrl').addEventListener('keydown',e=>{if(e.key==='Enter')loadWMTS();});
 document.getElementById('xyzUrl').addEventListener('keydown',e=>{if(e.key==='Enter')addXYZLayer();});
 document.getElementById('xyzName').addEventListener('keydown',e=>{if(e.key==='Enter')addXYZLayer();});
@@ -1279,7 +1545,7 @@ function myMapsHistSave(list) {
 }
 function myMapsHistAdd(url, name) {
   if (!url) return;
-  let list = myMapsHistLoad().filter(e => e.url !== url);   // 去重（以 URL 為準）
+  let list = myMapsHistLoad().filter(e => e.url !== url);
   list.unshift({ url, name });
   if (list.length > HIST_MAX) list = list.slice(0, HIST_MAX);
   myMapsHistSave(list);
@@ -1365,8 +1631,7 @@ function toggleMyMapsHist(e) {
     const delta  = e.clientX - startX;
     const newW   = Math.min(600, Math.max(160, startW + delta));
     sidebar.style.width = newW + 'px';
-    // Invalidate map size so tiles re-render correctly
-    map.invalidateSize();
+    map.updateSize();
   });
 
   document.addEventListener('mouseup', () => {
@@ -1375,7 +1640,7 @@ function toggleMyMapsHist(e) {
     resizer.classList.remove('dragging');
     document.body.style.cursor     = '';
     document.body.style.userSelect = '';
-    map.invalidateSize();
+    map.updateSize();
   });
 })();
 
@@ -1386,49 +1651,33 @@ function toggleMyMapsHist(e) {
 const MYMAPS_COLORS = ['#34a853','#fbbc04','#ea4335','#4285f4','#9c27b0','#ff9800','#00bcd4','#e91e63'];
 
 function parseMyMapsUrl(rawUrl) {
-  // Accepts several formats:
-  // 1) Full share URL: https://www.google.com/maps/@.../data=...!1s<MAP_ID>...
-  // 2) Short share URL: https://goo.gl/maps/...
-  // 3) Direct KML export: https://www.google.com/maps/d/kml?mid=<MAP_ID>
-  // 4) View URL: https://www.google.com/maps/d/viewer?mid=<MAP_ID>
-  // 5) Edit URL: https://www.google.com/maps/d/edit?mid=<MAP_ID>
-
   let mid = null;
-
-  // Try to find mid= parameter
   try {
     const u = new URL(rawUrl);
     mid = u.searchParams.get('mid');
   } catch(_) {}
 
   if (!mid) {
-    // Try to extract from data= section: !1s<MAP_ID>?entry (Google My Maps embed)
-    // Pattern: data=...!1s followed by the map ID
     const m1 = rawUrl.match(/!1s([A-Za-z0-9_\-]{20,})/);
     if (m1) mid = m1[1];
   }
 
   if (!mid) {
-    // Try /maps/d/<mid> pattern
     const m2 = rawUrl.match(/\/maps\/d\/(?:viewer|edit|kml|embed)?\/?(?:\?.*mid=)?([A-Za-z0-9_\-]{20,})/);
     if (m2) mid = m2[1];
   }
 
   if (!mid) return null;
-
   return `https://www.google.com/maps/d/kml?forcekml=1&mid=${encodeURIComponent(mid)}`;
 }
 
-// ── KML cache：避免同一張地圖重複消耗 proxy 配額 ──
-const _kmlCache = new Map();  // kmlUrl → kmlText
+const _kmlCache = new Map();
 
-// ── Proxy 清單：依序嘗試，輪替使用避免單一服務被鎖 ──
 function buildProxyList(kmlUrl) {
   return [`https://wmts-cors-proxy.cnliang61.workers.dev/?url=${encodeURIComponent(kmlUrl)}`];
 }
 
 async function fetchKmlWithFallback(kmlUrl) {
-  // 1. 記憶體快取：完全不走網路
   if (_kmlCache.has(kmlUrl)) return _kmlCache.get(kmlUrl);
 
   const proxies = buildProxyList(kmlUrl);
@@ -1440,18 +1689,16 @@ async function fetchKmlWithFallback(kmlUrl) {
       if (r.status === 429) { errors.push(`${new URL(proxy).hostname}: 請求過多(429)`); continue; }
       if (!r.ok)            { errors.push(`${new URL(proxy).hostname}: HTTP ${r.status}`); continue; }
       const text = await r.text();
-      // 檢查是否真的是 KML/XML，而不是錯誤頁面
       if (!text.includes('<kml') && !text.includes('<Kml') && !text.includes('<?xml')) {
         errors.push(`${new URL(proxy).hostname}: 回傳非 KML 內容`); continue;
       }
-      _kmlCache.set(kmlUrl, text);   // 存入快取
+      _kmlCache.set(kmlUrl, text);
       return text;
     } catch(e) {
       errors.push(`${new URL(proxy).hostname}: ${e.message}`);
     }
   }
 
-  // 所有 proxy 都失敗，回傳詳細錯誤
   throw new Error('所有代理伺服器均失敗：\n' + errors.join('\n'));
 }
 
@@ -1468,7 +1715,6 @@ async function addMyMapsLayer() {
 
   if (!name) name = 'My Maps ' + (myMapsLayers.length + 1);
 
-  // 更新按鈕狀態
   const btn = document.querySelector('#zone-mymaps .bar-btn');
   const origText = btn.textContent;
   btn.textContent = '載入中…'; btn.disabled = true;
@@ -1477,14 +1723,13 @@ async function addMyMapsLayer() {
   try {
     const kmlText = await fetchKmlWithFallback(kmlUrl);
     parseAndAddKml(kmlText, name, rawUrl);
-    myMapsHistAdd(rawUrl, name);           // ← 記錄歷史
+    myMapsHistAdd(rawUrl, name);
     document.getElementById('myMapsUrl').value = '';
     document.getElementById('myMapsName').value = '';
   } catch(err) {
     const shortMsg = err.message.split('\n')[0];
     toast(`載入失敗：${shortMsg}`, 'err');
     console.error('[My Maps]', err.message);
-    // 如果是快取命中但 parse 失敗，清除快取讓下次重試
     _kmlCache.delete(kmlUrl);
   } finally {
     btn.textContent = origText; btn.disabled = false;
@@ -1500,22 +1745,20 @@ function parseAndAddKml(kmlText, name, sourceUrl) {
   const color = MYMAPS_COLORS[myMapsColorIdx % MYMAPS_COLORS.length];
   myMapsColorIdx++;
 
-  const lg = L.layerGroup();
-  const allLatLngs = [];
+  const vectorSource = new ol.source.Vector();
+  let featureCount = 0;
 
-  // Parse Placemarks
   xml.querySelectorAll('Placemark').forEach(pm => {
     const pmName = pm.querySelector('name')?.textContent?.trim() || '';
     const desc   = pm.querySelector('description')?.textContent?.trim() || '';
-    const popup  = `<div style="font-weight:700;margin-bottom:4px">${pmName}</div>${desc ? `<div style="font-size:13.3px;color:var(--muted)">${desc}</div>` : ''}`;
+    const popup  = `<div style="font-weight:700;margin-bottom:4px;padding-right:16px">${pmName}</div>${desc ? `<div style="font-size:13.3px;color:var(--muted)">${desc}</div>` : ''}`;
 
-    // Try to get style color from StyleMap or Style
     let pmColor = color;
     const styleUrl = pm.querySelector('styleUrl')?.textContent?.trim().replace('#','');
     if (styleUrl) {
       const styleSel = xml.querySelector(`Style[id="${styleUrl}"] IconStyle color, Style[id="${styleUrl}"] LineStyle color, Style[id="${styleUrl}"] PolyStyle color`);
       if (styleSel) {
-        const kmlColor = styleSel.textContent.trim(); // aabbggrr format
+        const kmlColor = styleSel.textContent.trim();
         if (kmlColor.length === 8) {
           const r = parseInt(kmlColor.slice(6,8),16);
           const g = parseInt(kmlColor.slice(4,6),16);
@@ -1530,49 +1773,75 @@ function parseAndAddKml(kmlText, name, sourceUrl) {
     if (pt) {
       const [lng, lat] = pt.textContent.trim().split(',').map(Number);
       if (!isNaN(lat) && !isNaN(lng)) {
-        allLatLngs.push([lat, lng]);
-        const icon = L.divIcon({
-          html:`<div style="width:22px;height:22px;border-radius:50%;background:${pmColor};border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:11px">📍</div>`,
-          className:'', iconSize:[22,22], iconAnchor:[11,11]
+        const feat = new ol.Feature({
+          geometry: new ol.geom.Point(ol.proj.fromLonLat([lng, lat])),
+          popupHtml: popup
         });
-        L.marker([lat,lng],{icon,zIndexOffset:1500}).bindPopup(popup).addTo(lg);
+        feat.setStyle(createCircleBadgeStyle('📍', pmColor, 10));
+        vectorSource.addFeature(feat);
+        featureCount++;
       }
     }
 
     // LineString
     pm.querySelectorAll('LineString coordinates').forEach(cs => {
-      const lls = cs.textContent.trim().split(/\s+/).map(c => {
+      const coords = cs.textContent.trim().split(/\s+/).map(c => {
         const [lng2,lat2] = c.split(',').map(Number);
-        return (!isNaN(lat2)&&!isNaN(lng2)) ? [lat2,lng2] : null;
+        return (!isNaN(lat2)&&!isNaN(lng2)) ? ol.proj.fromLonLat([lng2, lat2]) : null;
       }).filter(Boolean);
-      if (lls.length > 1) {
-        allLatLngs.push(...lls);
-        L.polyline(lls, {color:'#000',weight:4,opacity:0.2}).addTo(lg);
-        L.polyline(lls, {color:pmColor,weight:2.5,opacity:0.9}).addTo(lg);
+      if (coords.length > 1) {
+        const feat = new ol.Feature({
+          geometry: new ol.geom.LineString(coords),
+          popupHtml: popup
+        });
+        feat.setStyle([
+          new ol.style.Style({ stroke: new ol.style.Stroke({ color: 'rgba(0,0,0,0.25)', width: 4 }) }),
+          new ol.style.Style({ stroke: new ol.style.Stroke({ color: pmColor, width: 2.5 }) })
+        ]);
+        vectorSource.addFeature(feat);
+        featureCount += coords.length;
       }
     });
 
     // Polygon
     pm.querySelectorAll('Polygon outerBoundaryIs LinearRing coordinates').forEach(cs => {
-      const lls = cs.textContent.trim().split(/\s+/).map(c => {
+      const coords = cs.textContent.trim().split(/\s+/).map(c => {
         const [lng2,lat2] = c.split(',').map(Number);
-        return (!isNaN(lat2)&&!isNaN(lng2)) ? [lat2,lng2] : null;
+        return (!isNaN(lat2)&&!isNaN(lng2)) ? ol.proj.fromLonLat([lng2, lat2]) : null;
       }).filter(Boolean);
-      if (lls.length > 2) {
-        allLatLngs.push(...lls);
-        L.polygon(lls, {color:pmColor,weight:2,opacity:0.85,fillOpacity:0.2,fillColor:pmColor})
-          .bindPopup(popup).addTo(lg);
+      if (coords.length > 2) {
+        const fillRgba = pmColor.startsWith('rgb(')
+          ? pmColor.replace('rgb(', 'rgba(').replace(')', ', 0.2)')
+          : 'rgba(52, 168, 83, 0.2)';
+        const feat = new ol.Feature({
+          geometry: new ol.geom.Polygon([coords]),
+          popupHtml: popup
+        });
+        feat.setStyle(new ol.style.Style({
+          stroke: new ol.style.Stroke({ color: pmColor, width: 2 }),
+          fill: new ol.style.Fill({ color: fillRgba })
+        }));
+        vectorSource.addFeature(feat);
+        featureCount += coords.length;
       }
     });
   });
 
-  lg.addTo(map);
-  const bounds = allLatLngs.length ? L.latLngBounds(allLatLngs) : null;
+  const olLayer = new ol.layer.Vector({
+    source: vectorSource,
+    zIndex: 1500
+  });
+  olLayer.set('interactive', true);
+  map.addLayer(olLayer);
+
+  const extent = vectorSource.getExtent();
   const id = 'mm-' + Date.now() + '-' + Math.random().toString(36).slice(2,6);
-  myMapsLayers.push({ id, name, url: sourceUrl, color, layerGroup: lg, bounds });
+  myMapsLayers.push({ id, name, url: sourceUrl, color, olLayer, extent });
   renderMyMapsList();
-  if (bounds) map.fitBounds(bounds, { padding:[30,30] });
-  toast(`✓ 已載入 My Maps：${name}（${allLatLngs.length} 個點位）`, 'ok');
+  if (extent && !ol.extent.isEmpty(extent)) {
+    map.getView().fit(extent, { padding:[30,30,30,30], duration: 400 });
+  }
+  toast(`✓ 已載入 My Maps：${name}（${featureCount} 個點位）`, 'ok');
 }
 
 function renderMyMapsList() {
@@ -1603,34 +1872,34 @@ function renderMyMapsList() {
 
 function fitMyMaps(id) {
   const m = myMapsLayers.find(m => m.id===id);
-  if (m?.bounds) map.fitBounds(m.bounds, {padding:[30,30]});
+  if (m?.extent && !ol.extent.isEmpty(m.extent)) map.getView().fit(m.extent, {padding:[30,30,30,30], duration: 400});
 }
 
 function removeMyMaps(id) {
   const i = myMapsLayers.findIndex(m => m.id===id);
   if (i===-1) return;
-  map.removeLayer(myMapsLayers[i].layerGroup);
+  map.removeLayer(myMapsLayers[i].olLayer);
   myMapsLayers.splice(i,1);
   renderMyMapsList();
   toast('My Maps 圖層已移除');
 }
 
 // ══════════════════════════════════════════════
-//  WMS MODE
+//  WMS MODE (支援自動選擇支援的坐標系並即時重投影)
 // ══════════════════════════════════════════════
 
 const WMS_COLORS = ['#a78bfa','#c084fc','#818cf8','#fb7185','#f472b6','#38bdf8','#34d399'];
-let wmsAvail   = [];   // parsed WMS layers
-let wmsMeta    = {};   // { baseUrl }
+let wmsAvail    = [];
+let wmsMeta     = {};
 let wmsColorIdx = 0;
-let wmsLayers  = [];   // { id, name, layerName, url, color, lLayer, visible, opacity, bbox }
-let wmsUid     = 1;
+let wmsLayers   = [];
 
-// Parse WMS GetCapabilities XML
 function parseWMSCapabilities(xmlText) {
   const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
   if (xml.querySelector('parsererror')) throw new Error('XML 解析失敗');
   const layers = [];
+
+  const serviceVer = xml.documentElement.getAttribute('version') || '1.1.1';
 
   function extractLayers(node, inheritedCRS) {
     const allCRS = [...(inheritedCRS || [])];
@@ -1641,8 +1910,10 @@ function parseWMSCapabilities(xmlText) {
       const title = layer.querySelector(':scope > Title')?.textContent.trim() || name || '(無名稱)';
       const abs   = layer.querySelector(':scope > Abstract')?.textContent.trim() || '';
 
-      // Bounding box
-      let bbox = null;
+      let bbox4326 = null;
+      let nativeExtent = null; // { crs, extent }
+
+      // 1. 優先讀取經緯度外框
       const llbb = layer.querySelector(':scope > LatLonBoundingBox, :scope > EX_GeographicBoundingBox');
       if (llbb) {
         const minx = parseFloat(llbb.getAttribute('minx') ?? llbb.querySelector('westBoundLongitude')?.textContent);
@@ -1650,16 +1921,31 @@ function parseWMSCapabilities(xmlText) {
         const maxx = parseFloat(llbb.getAttribute('maxx') ?? llbb.querySelector('eastBoundLongitude')?.textContent);
         const maxy = parseFloat(llbb.getAttribute('maxy') ?? llbb.querySelector('northBoundLatitude')?.textContent);
         if (!isNaN(minx) && !isNaN(miny) && !isNaN(maxx) && !isNaN(maxy)) {
-          bbox = [[miny, minx], [maxy, maxx]];
+          bbox4326 = [minx, miny, maxx, maxy];
         }
       }
 
-      // Styles
+      // 2. 若無經緯度外框，改抓投影坐標系 BoundingBox（例如 MapAnt 的 EPSG:3067）
+      if (!bbox4326) {
+        for (const bb of layer.querySelectorAll(':scope > BoundingBox')) {
+          const crsAttr = normalizeCrsCode(bb.getAttribute('CRS') || bb.getAttribute('SRS') || '');
+          const minx = parseFloat(bb.getAttribute('minx'));
+          const miny = parseFloat(bb.getAttribute('miny'));
+          const maxx = parseFloat(bb.getAttribute('maxx'));
+          const maxy = parseFloat(bb.getAttribute('maxy'));
+          if (crsAttr && ol.proj.get(crsAttr) && !isNaN(minx) && !isNaN(miny) && !isNaN(maxx) && !isNaN(maxy)) {
+            // WMS 1.3.0 的 EPSG:4326 為 [lat, lon]，其餘投影坐標系為 [x, y]
+            const rawExt = (serviceVer === '1.3.0' && crsAttr === 'EPSG:4326')
+              ? [miny, minx, maxy, maxx]
+              : [minx, miny, maxx, maxy];
+            nativeExtent = { crs: crsAttr, extent: rawExt };
+            break;
+          }
+        }
+      }
+
       const styles = [...layer.querySelectorAll(':scope > Style > Name')].map(s => s.textContent.trim());
-
-      if (name) layers.push({ name, title, abs, bbox, styles, crs: allCRS });
-
-      // Recurse into nested layers
+      if (name) layers.push({ name, title, abs, bbox4326, nativeExtent, styles, crs: allCRS, version: serviceVer });
       extractLayers(layer, allCRS);
     });
   }
@@ -1669,9 +1955,12 @@ function parseWMSCapabilities(xmlText) {
   return layers;
 }
 
-async function fetchWMSCapabilities(url){
-  const capUrl=url.split('?')[0]+'?SERVICE=WMS&REQUEST=GetCapabilities';
-  try{const r=await fetch(capUrl,{mode:'cors',signal:AbortSignal.timeout(8000)});if(r.ok)return await r.text();}catch(_){}
+async function fetchWMSCapabilities(url) {
+  const capUrl = url.split('?')[0] + '?SERVICE=WMS&REQUEST=GetCapabilities';
+  try {
+    const r = await fetch(capUrl, { mode: 'cors', signal: AbortSignal.timeout(8000) });
+    if (r.ok) return await r.text();
+  } catch (_) {}
   const myWorkerUrl = `https://wmts-cors-proxy.cnliang61.workers.dev/?url=${encodeURIComponent(capUrl)}`;
   const r = await fetch(myWorkerUrl, { signal: AbortSignal.timeout(12000) });
   if (r.ok) return await r.text();
@@ -1732,60 +2021,65 @@ function updateWMSPickList() {
 function addWMSLayerToMap(layer) {
   const baseUrl = wmsMeta.baseUrl;
   const style   = layer.styles[0] || '';
+  const crsList = (layer.crs || []).map(c => c.toUpperCase());
 
-  const color = WMS_COLORS[wmsColorIdx % WMS_COLORS.length];
-  wmsColorIdx++;
+  let chosenProj = 'EPSG:3857';
+  const has3857 = crsList.some(c => c.includes('3857') || c.includes('900913'));
+  if (!has3857 && crsList.length > 0) {
+    const knownCodes = ['EPSG:3067', 'EPSG:3826', 'EPSG:3825', 'EPSG:2326', 'EPSG:8433', 'EPSG:4326'];
+    const matched = knownCodes.find(code => crsList.some(c => c.includes(code.split(':')[1])));
+    if (matched && ol.proj.get(matched)) {
+      chosenProj = matched;
+    } else {
+      for (const raw of crsList) {
+        const norm = normalizeCrsCode(raw);
+        if (ol.proj.get(norm)) { chosenProj = norm; break; }
+      }
+    }
+  }
 
-  const lLayer = L.tileLayer.wms(baseUrl, {
-    layers:      layer.name,
-    styles:      style,
-    format:      'image/png',
-    transparent: true,
-    version:     '1.1.1',
-    attribution: layer.title,
-    maxZoom:     20,
-    opacity:     1
-  }).addTo(map);
+  // 移除 crossOrigin: 'anonymous'，避免沒有設定 CORS 標頭的 WMS 伺服器圖磚被瀏覽器擋掉
+  const wmsSource = new ol.source.TileWMS({
+    url: baseUrl,
+    projection: chosenProj,
+    params: {
+      'LAYERS': layer.name,
+      'STYLES': style,
+      'FORMAT': 'image/png',
+      'TRANSPARENT': true,
+      'VERSION': layer.version || '1.1.1'
+    }
+  });
 
-  gpxTracks.forEach(t   => t.layerGroup.bringToFront());
-  myMapsLayers.forEach(m => m.layerGroup.bringToFront());
+  const olLayer = new ol.layer.Tile({
+    source: wmsSource
+  });
 
-  const id = tileUid++;
-  // Push into the unified tileLayers array (with wms-specific extra fields)
-  tileLayers.push({ id, name:layer.title, type:'wms', lLayer, visible:true, opacity:1, color,
-                    layerName:layer.name, baseUrl, bbox:layer.bbox,
-                    url: baseUrl + '?layers=' + layer.name  /* for display fallback */ });
-  activeLayerId = id;
-  // Also track in wmsLayers for the picker's "added" check
-  wmsLayers.push({ id, layerName:layer.name, baseUrl });
+  const id = addTileLayerObject(olLayer, layer.title, baseUrl + '?layers=' + layer.name, 'wms', {
+    layerName: layer.name,
+    baseUrl: baseUrl,
+    bbox4326: layer.bbox4326,
+    crsLabel: chosenProj
+  });
 
-  renderTileList();
+  wmsLayers.push({ id, layerName: layer.name, baseUrl });
   updateWMSPickList();
 
-  if (layer.bbox) { try { map.fitBounds(layer.bbox); } catch(_) {} }
-  toast(`✓ 已加入 WMS：${layer.title}`, 'ok');
-}
+  // 自動縮放至圖層範圍（支援經緯度或原生投影坐標系轉換）
+  try {
+    let ext3857 = null;
+    if (layer.bbox4326 && Math.abs(layer.bbox4326[1]) <= 85 && Math.abs(layer.bbox4326[3]) <= 85) {
+      ext3857 = ol.proj.transformExtent(layer.bbox4326, 'EPSG:4326', 'EPSG:3857');
+    } else if (layer.nativeExtent) {
+      ext3857 = ol.proj.transformExtent(layer.nativeExtent.extent, layer.nativeExtent.crs, 'EPSG:3857');
+    }
+    if (ext3857 && !ol.extent.isEmpty(ext3857)) {
+      map.getView().fit(ext3857, { padding: [30, 30, 30, 30], maxZoom: 13, duration: 500 });
+    }
+  } catch (_) {}
 
-function renderWMSList() { /* WMS 圖層已整合至疊加圖層，此函數保留相容性 */ }
-
-function toggleWMSVis(id, btn) {
-  const l = tileLayers.find(x => x.id === id); if (!l) return;
-  l.visible = !l.visible;
-  if (l.visible) l.lLayer.addTo(map); else map.removeLayer(l.lLayer);
-  renderTileList();
-}
-function setWMSOpacity(id, val) {
-  const l = tileLayers.find(x => x.id === id); if (!l) return;
-  l.opacity = val/100; l.lLayer.setOpacity(l.opacity);
-  const el = document.getElementById('ov_'+id); if (el) el.textContent = val+'%';
-}
-function fitWMSLayer(id) {
-  const l = tileLayers.find(x => x.id === id);
-  if (l?.bbox) { try { map.fitBounds(l.bbox, {padding:[30,30]}); } catch(_) {} }
-}
-function removeWMSLayer(id) {
-  const fakeE = { stopPropagation: ()=>{} };
-  removeTileLayer(id, fakeE);
+  const reprojectNote = chosenProj !== 'EPSG:3857' ? `（已自動重投影 ${chosenProj} → 3857）` : '';
+  toast(`✓ 已加入 WMS：${layer.title}${reprojectNote}`, 'ok');
 }
 
 // ── Init ──────────────────────────────────────

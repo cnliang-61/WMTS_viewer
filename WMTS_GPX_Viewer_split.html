@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>地圖瀏覽器 分割視窗比對</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<title>地圖瀏覽器 分割視窗比對 (OpenLayers 全坐標系自動重投影版)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v10.3.1/ol.css"/>
+<script src="https://cdn.jsdelivr.net/npm/ol@v10.3.1/dist/ol.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap');
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
@@ -124,6 +125,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
 .lb-wmts{background:rgba(59,130,246,.2);color:#7ab3ff}
 .lb-xyz{background:rgba(6,182,212,.2);color:#22d3ee}
 .lb-wms{background:rgba(167,139,250,.2);color:#a78bfa}
+.lb-crs{background:rgba(34,197,94,.18);color:#4ade80;font-family:var(--font-mono);font-size:8.5px}
 
 /* wms picker */
 .wpi-wms{display:flex;align-items:center;gap:5px;padding:4px 6px;border-radius:4px;border:1px solid var(--border);margin-bottom:2px;cursor:pointer;background:var(--panel2);transition:all .15s;font-size:12px}
@@ -195,9 +197,8 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
 .mmdl:hover{background:rgba(239,68,68,.15)}
 
 /* map: two full-size maps stacked */
-#mapL{position:absolute;inset:0;z-index:1}
-#mapR{position:absolute;inset:0;z-index:2;clip-path:inset(0 0 0 50%)}
-/* mapR clip-path updated by JS on divider drag */
+#mapL{position:absolute;inset:0;z-index:1;background:var(--bg)}
+#mapR{position:absolute;inset:0;z-index:2;background:var(--bg);clip-path:inset(0 0 0 50%)}
 
 /* ── Locate button ── */
 .locate-btn{
@@ -216,7 +217,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
 @keyframes locateSpin{to{transform:rotate(360deg)}}
 
 /* ── User location dot ── */
-.user-dot-wrap{width:18px;height:18px;position:relative}
+.user-dot-wrap{width:18px;height:18px;position:relative;pointer-events:none}
 .user-dot-pulse{
   position:absolute;top:50%;left:50%;width:18px;height:18px;
   margin:-9px 0 0 -9px;border-radius:50%;background:rgba(59,130,246,.45);
@@ -267,21 +268,85 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
 .toast.err{border-color:var(--danger);color:var(--danger)}
 .toast.ok{border-color:var(--success);color:var(--success)}
 
-/* leaflet */
-.leaflet-container{background:var(--bg)!important}
-.leaflet-control-zoom{border:1px solid var(--border)!important;border-radius:6px!important;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.4)!important}
-.leaflet-control-zoom a{background:var(--panel)!important;color:var(--text)!important;border-color:var(--border)!important;width:26px!important;height:26px!important;line-height:26px!important}
-.leaflet-control-zoom a:hover{background:rgba(59,130,246,.2)!important;color:var(--accent)!important}
-.leaflet-control-attribution{background:rgba(13,15,20,.85)!important;color:var(--muted)!important;font-size:9px!important}
-.leaflet-control-attribution a{color:var(--accent2)!important}
-.leaflet-control-scale-line{background:rgba(13,15,20,.8)!important;border-color:var(--muted)!important;color:var(--muted)!important;font-size:9px!important}
-.leaflet-popup-content-wrapper{background:var(--panel)!important;border:1px solid var(--border)!important;border-radius:7px!important;color:var(--text)!important;box-shadow:0 4px 20px rgba(0,0,0,.5)!important;font-family:var(--font-ui)!important;font-size:13px!important}
-.leaflet-popup-tip{background:var(--panel)!important}
-.leaflet-popup-close-button{color:var(--muted)!important}
-.gpx-pop-title{font-weight:700;font-size:14px;margin-bottom:4px;color:var(--gpx)}
-.gpx-pop-row{display:flex;justify-content:space-between;gap:10px;margin-bottom:2px}
+/* ── OpenLayers UI overrides ── */
+.ol-zoom{
+  top:10px;left:10px;
+  background:transparent!important;
+  border:1px solid var(--border)!important;
+  border-radius:6px!important;
+  overflow:hidden;
+  box-shadow:0 4px 16px rgba(0,0,0,.4)!important;
+  padding:0!important;
+}
+.ol-zoom button{
+  background:var(--panel)!important;
+  color:var(--text)!important;
+  border:none!important;
+  border-bottom:1px solid var(--border)!important;
+  width:26px!important;height:26px!important;
+  font-size:15px!important;font-weight:400!important;
+  cursor:pointer;margin:0!important;border-radius:0!important;
+}
+.ol-zoom button:last-child{border-bottom:none!important}
+.ol-zoom button:hover{background:rgba(59,130,246,.2)!important;color:var(--accent)!important}
+.ol-attribution{
+  background:rgba(13,15,20,.85)!important;
+  color:var(--muted)!important;
+  font-size:9px!important;
+  border-radius:4px 0 0 0!important;
+}
+.ol-attribution a{color:var(--accent2)!important}
+.ol-attribution button{color:var(--text)!important;background:transparent!important}
+.ol-scale-line{
+  background:rgba(13,15,20,.8)!important;
+  border-radius:4px!important;
+  padding:2px 4px!important;
+  bottom:8px!important;left:10px!important;
+}
+.ol-scale-line-inner{
+  border-color:var(--muted)!important;
+  color:var(--muted)!important;
+  font-size:9px!important;
+  font-family:var(--font-mono)!important;
+}
+
+/* ── OpenLayers Popup (Overlay) ── */
+.ol-popup{
+  position:absolute;
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:7px;
+  padding:8px 12px;
+  color:var(--text);
+  box-shadow:0 4px 20px rgba(0,0,0,.55);
+  font-family:var(--font-ui);
+  font-size:13px;
+  min-width:170px;
+  max-width:270px;
+  transform:translate(-50%, calc(-100% - 12px));
+  pointer-events:auto;
+  z-index:2500;
+}
+.ol-popup::after{
+  content:'';
+  position:absolute;
+  bottom:-6px;left:50%;
+  transform:translateX(-50%);
+  border-width:6px 6px 0;
+  border-style:solid;
+  border-color:var(--panel) transparent transparent;
+}
+.ol-popup-closer{
+  position:absolute;top:5px;right:7px;
+  text-decoration:none;color:var(--muted);
+  font-size:13px;cursor:pointer;line-height:1;
+}
+.ol-popup-closer:hover{color:var(--text)}
+.gpx-pop-title{font-weight:700;font-size:14px;margin-bottom:4px;color:var(--gpx);padding-right:14px}
+.gpx-pop-row{display:flex;justify-content:space-between;gap:10px;margin-bottom:2px;font-size:12px}
 .gpx-pop-key{color:var(--muted)}
 .gpx-pop-val{font-weight:600}
+
 #gpxFL,#gpxFR{display:none}
 </style>
 </head>
@@ -297,7 +362,7 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
   <div class="hd-div"></div>
   <div class="side-badge side-badge-R">右側 ▶</div>
   <div class="hd-div"></div>
-  <div style="font-size:11px;color:var(--muted)">拖動中線比較圖資</div>
+  <div style="font-size:11px;color:var(--muted)">拖動中線比較圖資（OpenLayers 全坐標系自動重投影）</div>
   <div class="coords-display"><span id="latV">—</span>,<span id="lngV">—</span> Z<span id="zoomV" style="color:var(--accent2)">8</span></div>
 </header>
 
@@ -452,10 +517,20 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
     </div>
   </div>
 
-  <!-- MAP AREA: two full-size maps stacked, right one clipped -->
+  <!-- MAP AREA: two full-size OpenLayers maps stacked, right one clipped -->
   <div class="map-area" id="mapArea">
-    <div id="mapL"></div>
-    <div id="mapR"></div>
+    <div id="mapL">
+      <div id="popup-L" class="ol-popup" style="display:none;">
+        <a href="#" id="popup-closer-L" class="ol-popup-closer">✕</a>
+        <div id="popup-content-L"></div>
+      </div>
+    </div>
+    <div id="mapR">
+      <div id="popup-R" class="ol-popup" style="display:none;">
+        <a href="#" id="popup-closer-R" class="ol-popup-closer">✕</a>
+        <div id="popup-content-R"></div>
+      </div>
+    </div>
     <div id="divider"></div>
     <button class="locate-btn" id="locateBtn" onclick="toggleLocate()" title="定位目前位置">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -526,12 +601,124 @@ header{display:flex;align-items:center;gap:10px;padding:0 14px;height:46px;backg
 
 <script>
 // ══════════════════════════════════════════
-//  CONSTANTS
+//  CONSTANTS & CRS REGISTRATION (Proj4 + OpenLayers)
 // ══════════════════════════════════════════
 const TC=['#3b82f6','#06b6d4','#22c55e','#f59e0b','#a855f7','#ef4444','#ec4899','#14b8a6'];
 const GC=['#ff6b35','#ffd166','#06d6a0','#118ab2','#e040fb','#f72585','#4cc9f0'];
 const MC=['#34a853','#fbbc04','#ea4335','#4285f4','#9c27b0','#ff9800','#00bcd4','#e91e63'];
 const WC=['#a78bfa','#c084fc','#818cf8','#fb7185','#f472b6','#38bdf8','#34d399'];
+
+// 註冊常用國家/區域坐標系，讓 OpenLayers 能夠進行跨坐標系即時重投影 (On-the-fly Reprojection)
+proj4.defs([
+  ['EPSG:3826', '+proj=tmerc +lat_0=0 +lon_0=121 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:3825', '+proj=tmerc +lat_0=0 +lon_0=119 +k=0.9999 +x_0=250000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:3067', '+proj=utm +zone=35 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs'],
+  ['EPSG:2326', '+proj=tmerc +lat_0=22.31213333333334 +lon_0=114.1785555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.24365,-1.15883,-1.09425 +units=m +no_defs'],
+  ['EPSG:8433', '+proj=tmerc +lat_0=22.21239722222222 +lon_0=113.5364694444444 +k=1 +x_0=20000 +y_0=20000 +ellps=intl +units=m +no_defs']
+]);
+ol.proj.proj4.register(proj4);
+
+// ══════════════════════════════════════════
+//  TWO STACKED OPENLAYERS MAPS — shared View
+// ══════════════════════════════════════════
+const sharedView = new ol.View({
+  center: ol.proj.fromLonLat([120.9605, 23.6978]),
+  zoom: 8,
+  maxZoom: 21
+});
+
+const baseLayerL = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: 'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}',
+    crossOrigin: 'anonymous',
+    attributions: '臺灣通用電子地圖'
+  }),
+  zIndex: 0
+});
+
+const baseLayerR = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: 'https://tile.happyman.idv.tw/mp/service?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=rudy&STYLE=default&TILEMATRIXSET=gm_grid&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image%2Fpng',
+    crossOrigin: 'anonymous',
+    maxZoom: 19
+  }),
+  zIndex: 0
+});
+
+const mapL = new ol.Map({
+  target: 'mapL',
+  layers: [baseLayerL],
+  view: sharedView,
+  controls: ol.control.defaults.defaults({ attributionOptions: { collapsible: true } }).extend([
+    new ol.control.ScaleLine({ units: 'metric' })
+  ])
+});
+
+const mapR = new ol.Map({
+  target: 'mapR',
+  layers: [baseLayerR],
+  view: sharedView,
+  controls: []
+});
+
+const M = { L: mapL, R: mapR };
+
+// Popup Overlays for L and R
+const Popups = {};
+['L', 'R'].forEach(s => {
+  const container = document.getElementById('popup-' + s);
+  const content   = document.getElementById('popup-content-' + s);
+  const closer    = document.getElementById('popup-closer-' + s);
+  const overlay   = new ol.Overlay({
+    element: container,
+    autoPan: { animation: { duration: 200 } }
+  });
+  M[s].addOverlay(overlay);
+  closer.onclick = function(e) {
+    e.preventDefault();
+    overlay.setPosition(undefined);
+    container.style.display = 'none';
+    return false;
+  };
+  Popups[s] = { container, content, overlay };
+
+  M[s].on('singleclick', evt => {
+    let hitFeature = null;
+    M[s].forEachFeatureAtPixel(evt.pixel, feature => {
+      if (feature.get('popupHtml')) {
+        hitFeature = feature;
+        return true;
+      }
+    }, { hitTolerance: 6 });
+
+    if (hitFeature) {
+      content.innerHTML = hitFeature.get('popupHtml');
+      container.style.display = 'block';
+      overlay.setPosition(evt.coordinate);
+    } else {
+      overlay.setPosition(undefined);
+      container.style.display = 'none';
+    }
+  });
+
+  M[s].on('pointermove', evt => {
+    if (evt.dragging) return;
+    const [lng, lat] = ol.proj.toLonLat(evt.coordinate);
+    document.getElementById('latV').textContent = lat.toFixed(5);
+    document.getElementById('lngV').textContent = lng.toFixed(5);
+
+    const hit = M[s].hasFeatureAtPixel(evt.pixel, {
+      layerFilter: l => l.get('interactive') === true,
+      hitTolerance: 6
+    });
+    M[s].getTargetElement().style.cursor = hit ? 'pointer' : '';
+  });
+});
+
+sharedView.on('change:resolution', () => {
+  const z = sharedView.getZoom();
+  if (z !== undefined) document.getElementById('zoomV').textContent = Math.round(z);
+});
 
 // ══════════════════════════════════════════
 //  SPLIT DIVIDER
@@ -542,8 +729,8 @@ function applySplit(p){
   splitPct=Math.max(5,Math.min(95,p));
   document.getElementById('divider').style.left=splitPct+'%';
   document.getElementById('mapR').style.clipPath='inset(0 0 0 '+splitPct+'%)';
-  mapL.invalidateSize();
-  mapR.invalidateSize();
+  mapL.updateSize();
+  mapR.updateSize();
 }
 
 (function(){
@@ -558,30 +745,10 @@ function applySplit(p){
   document.addEventListener('mouseup',()=>{if(!drag)return;drag=false;div.classList.remove('drag');document.body.style.cssText='';});
 })();
 
-// ══════════════════════════════════════════
-//  TWO STACKED MAPS — synced view
-// ══════════════════════════════════════════
-const C=[23.6978,120.9605],Z=8;
-
-const mapL=L.map('mapL',{center:C,zoom:Z,zoomControl:true,attributionControl:true});
-L.control.scale({imperial:false,position:'bottomleft'}).addTo(mapL);
-L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}').addTo(mapL);
-
-const mapR=L.map('mapR',{center:C,zoom:Z,zoomControl:false,attributionControl:false});
-L.tileLayer('http://tile.happyman.idv.tw/mp/service?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=rudy&STYLE=default&TILEMATRIXSET=gm_grid&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image%2Fpng',{
-  attribution:'',maxZoom:19
-}).addTo(mapR);
-
-let _sy=false;
-function syncTo(src,dst){src.on('move',()=>{if(_sy)return;_sy=true;dst.setView(src.getCenter(),src.getZoom(),{animate:false,noMoveStart:true});_sy=false;});}
-syncTo(mapL,mapR); syncTo(mapR,mapL);
-
-[mapL,mapR].forEach(m=>{m.on('mousemove',e=>{document.getElementById('latV').textContent=e.latlng.lat.toFixed(5);document.getElementById('lngV').textContent=e.latlng.lng.toFixed(5);});});
-mapL.on('zoomend',()=>document.getElementById('zoomV').textContent=mapL.getZoom());
-
 // ── Geolocation (blue dot, shown on both L/R maps) ─────────────
 let geoWatchId=null,geoLocating=false,geoCenteredOnce=false;
-let geoMarkerL=null,geoCircL=null,geoMarkerR=null,geoCircR=null;
+let geoOverlayL=null,geoOverlayR=null;
+let geoAccFeatL=null,geoAccLyrL=null,geoAccFeatR=null,geoAccLyrR=null;
 
 function toggleLocate(){ if(geoLocating) stopLocate(); else startLocate(); }
 
@@ -602,42 +769,64 @@ function stopLocate(){
   if(geoWatchId!==null){ navigator.geolocation.clearWatch(geoWatchId); geoWatchId=null; }
   const btn=document.getElementById('locateBtn');
   btn.classList.remove('locating','active');
-  [[geoMarkerL,mapL],[geoMarkerR,mapR]].forEach(([mk,m])=>{ if(mk) m.removeLayer(mk); });
-  [[geoCircL,mapL],[geoCircR,mapR]].forEach(([c,m])=>{ if(c) m.removeLayer(c); });
-  geoMarkerL=geoCircL=geoMarkerR=geoCircR=null;
+  if(geoOverlayL){ mapL.removeOverlay(geoOverlayL); geoOverlayL=null; }
+  if(geoOverlayR){ mapR.removeOverlay(geoOverlayR); geoOverlayR=null; }
+  if(geoAccLyrL){ mapL.removeLayer(geoAccLyrL); geoAccLyrL=null; geoAccFeatL=null; }
+  if(geoAccLyrR){ mapR.removeLayer(geoAccLyrR); geoAccLyrR=null; geoAccFeatR=null; }
 }
 
-function makeDotIcon(){
-  return L.divIcon({
-    className:'',
-    html:'<div class="user-dot-wrap"><div class="user-dot-pulse"></div><div class="user-dot-core"></div></div>',
-    iconSize:[18,18], iconAnchor:[9,9]
+function makeDotOverlay(targetMap){
+  const el=document.createElement('div');
+  el.innerHTML='<div class="user-dot-wrap"><div class="user-dot-pulse"></div><div class="user-dot-core"></div></div>';
+  const ov=new ol.Overlay({ element:el, positioning:'center-center', stopEvent:false });
+  targetMap.addOverlay(ov);
+  return ov;
+}
+
+function makeAccLayer(targetMap, coord, meterRadius){
+  const feat=new ol.Feature(new ol.geom.Circle(coord, meterRadius));
+  const lyr=new ol.layer.Vector({
+    source:new ol.source.Vector({ features:[feat] }),
+    style:new ol.style.Style({
+      stroke:new ol.style.Stroke({ color:'#3b82f6', width:1 }),
+      fill:new ol.style.Fill({ color:'rgba(59,130,246,0.12)' })
+    }),
+    zIndex:2900
   });
+  targetMap.addLayer(lyr);
+  return { feat, lyr };
 }
 
 function onGeoFound(pos){
   const {latitude,longitude,accuracy}=pos.coords;
-  const latlng=[latitude,longitude];
+  const coord=ol.proj.fromLonLat([longitude,latitude]);
   const btn=document.getElementById('locateBtn');
   btn.classList.remove('locating'); btn.classList.add('active');
 
-  if(!geoMarkerL){
-    geoMarkerL=L.marker(latlng,{icon:makeDotIcon(),zIndexOffset:3000,interactive:false}).addTo(mapL);
-    geoMarkerR=L.marker(latlng,{icon:makeDotIcon(),zIndexOffset:3000,interactive:false}).addTo(mapR);
-  } else {
-    geoMarkerL.setLatLng(latlng); geoMarkerR.setLatLng(latlng);
+  if(!geoOverlayL){
+    geoOverlayL=makeDotOverlay(mapL);
+    geoOverlayR=makeDotOverlay(mapR);
   }
+  geoOverlayL.setPosition(coord);
+  geoOverlayR.setPosition(coord);
 
-  if(!geoCircL){
-    geoCircL=L.circle(latlng,{radius:accuracy,color:'#3b82f6',weight:1,fillColor:'#3b82f6',fillOpacity:.12,interactive:false}).addTo(mapL);
-    geoCircR=L.circle(latlng,{radius:accuracy,color:'#3b82f6',weight:1,fillColor:'#3b82f6',fillOpacity:.12,interactive:false}).addTo(mapR);
+  const meterRadius=accuracy/Math.cos(latitude*Math.PI/180);
+  if(!geoAccLyrL){
+    const aL=makeAccLayer(mapL, coord, meterRadius);
+    geoAccFeatL=aL.feat; geoAccLyrL=aL.lyr;
+    const aR=makeAccLayer(mapR, coord, meterRadius);
+    geoAccFeatR=aR.feat; geoAccLyrR=aR.lyr;
   } else {
-    geoCircL.setLatLng(latlng); geoCircL.setRadius(accuracy);
-    geoCircR.setLatLng(latlng); geoCircR.setRadius(accuracy);
+    geoAccFeatL.setGeometry(new ol.geom.Circle(coord, meterRadius));
+    geoAccFeatR.setGeometry(new ol.geom.Circle(coord, meterRadius));
   }
 
   if(!geoCenteredOnce){
-    mapL.setView(latlng, Math.max(mapL.getZoom(),16));
+    sharedView.animate({
+      center:coord,
+      zoom:Math.max(sharedView.getZoom()||8, 16),
+      duration:400
+    });
     geoCenteredOnce=true;
   }
 }
@@ -658,7 +847,6 @@ const S={
   L:{tl:[],wa:[],wm:{},gx:[],mm:[],wmsA:[],wmsMeta:{},wmsLyrs:[],wmsCI:0, uid:1,  gci:0,mci:0,act:null},
   R:{tl:[],wa:[],wm:{},gx:[],mm:[],wmsA:[],wmsMeta:{},wmsLyrs:[],wmsCI:0, uid:1001,gci:0,mci:0,act:null}
 };
-const M={L:mapL,R:mapR};
 
 // ── Toast ─────────────────────────────────
 let _tt;
@@ -667,8 +855,7 @@ function toast(msg,t=''){const el=document.getElementById('toast');el.textConten
 // ── Sidebar section toggle ─────────────────
 function tSec(id){
   const b=document.getElementById(id);
-  // id format: sec-L-t  → split by '-' → ['sec','L','t']
-  const p=id.split('-'); // ['sec','L','t']
+  const p=id.split('-');
   const cr=document.getElementById('cr-'+p[1]+'-'+p[2]);
   const col=b.classList.toggle('col');
   if(cr)cr.classList.toggle('open',!col);
@@ -686,12 +873,15 @@ function setMode(s,m){
 function updInfo(s){
   const st=S[s],el=document.getElementById('aurl-'+s);
   const l=st.tl.find(x=>x.id===st.act)||st.tl[st.tl.length-1];
-  if(l)el.innerHTML=`<em>${l.name}</em> [${l.type.toUpperCase()}]`;
+  if(l){
+    const crsTag=l.crsLabel?` <span style="color:#4ade80">[${l.crsLabel}]</span>`:'';
+    el.innerHTML=`<em>${l.name}</em> [${l.type.toUpperCase()}]${crsTag}`;
+  }
   else el.textContent='— 請加入圖層 —';
 }
 
 // ══════════════════════════════════════════
-//  TILE LAYERS
+//  TILE LAYERS (WMTS + XYZ + WMS shared render)
 // ══════════════════════════════════════════
 function rdrTiles(s){
   const st=S[s],list=document.getElementById('tl-'+s);
@@ -701,12 +891,13 @@ function rdrTiles(s){
   [...st.tl].reverse().forEach(l=>{
     const isA=l.id===st.act,w=document.createElement('div');
     w.className='li'+(isA?' act':''); w.dataset.id=l.id;
+    const crsBadge=l.crsLabel?`<span class="lbadge lb-crs">${l.crsLabel}</span>`:'';
     w.innerHTML=`
       <div class="lrow">
         <div class="dh" title="拖曳">⠿</div>
         <div class="lvis ${l.vis?'on':''}" style="color:${l.color};border-color:${l.color}" onclick="tVis('${s}',${l.id},event)"></div>
         <div class="linfo">
-          <div class="lnm">${l.name}<span class="lbadge ${l.type==='wmts'?'lb-wmts':l.type==='wms'?'lb-wms':'lb-xyz'}">${l.type.toUpperCase()}</span></div>
+          <div class="lnm">${l.name}<span class="lbadge ${l.type==='wmts'?'lb-wmts':l.type==='wms'?'lb-wms':'lb-xyz'}">${l.type.toUpperCase()}</span>${crsBadge}</div>
           <div class="lurl" title="${l.url}">${l.url}</div>
         </div>
         <button class="dbtn" onclick="rmTile('${s}',${l.id},event)">✕</button>
@@ -722,33 +913,53 @@ function rdrTiles(s){
     });
     list.appendChild(w);
   });
-  initDS(list,s); updInfo(s);
+  initDS(list,s); syncZ(s); updInfo(s);
 }
 
-function tVis(s,id,e){e.stopPropagation();const l=S[s].tl.find(x=>x.id===id);if(!l)return;l.vis=!l.vis;if(l.vis)l.ll.addTo(M[s]);else M[s].removeLayer(l.ll);rdrTiles(s);}
-function setOp(s,id,v){const l=S[s].tl.find(x=>x.id===id);if(!l)return;l.op=v/100;l.ll.setOpacity(l.op);const el=document.getElementById('ov-'+s+'-'+id);if(el)el.textContent=v+'%';}
+function tVis(s,id,e){
+  e.stopPropagation();
+  const l=S[s].tl.find(x=>x.id===id); if(!l)return;
+  l.vis=!l.vis;
+  l.olLayer.setVisible(l.vis);
+  rdrTiles(s);
+}
+function setOp(s,id,v){
+  const l=S[s].tl.find(x=>x.id===id); if(!l)return;
+  l.op=v/100;
+  l.olLayer.setOpacity(l.op);
+  const el=document.getElementById('ov-'+s+'-'+id); if(el)el.textContent=v+'%';
+}
 function rmTile(s,id,e){
-  e.stopPropagation();const st=S[s],i=st.tl.findIndex(x=>x.id===id);if(i<0)return;
-  M[s].removeLayer(st.tl[i].ll);st.tl.splice(i,1);
-  if(st.act===id)st.act=st.tl.length?st.tl[st.tl.length-1].id:null;
+  e.stopPropagation();
+  const st=S[s],i=st.tl.findIndex(x=>x.id===id); if(i<0)return;
+  M[s].removeLayer(st.tl[i].olLayer);
+  st.tl.splice(i,1);
+  if(st.act===id) st.act=st.tl.length?st.tl[st.tl.length-1].id:null;
   const wi=st.wmsLyrs.findIndex(w=>w.id===id);
   if(wi!==-1){st.wmsLyrs.splice(wi,1);updWMS(s);}
-  rdrTiles(s);updWMTS(s);toast('圖層已移除');
+  rdrTiles(s); updWMTS(s); toast('圖層已移除');
 }
 
-function addTile(s,url,name,type,opts={}){
-  const st=S[s],color=TC[st.tl.length%TC.length];
-  const ll=L.tileLayer(url,{maxZoom:20,tileSize:256,opacity:1,attribution:name,...opts}).addTo(M[s]);
-  st.gx.forEach(t=>t.lg.bringToFront()); st.mm.forEach(x=>x.lg.bringToFront());
+function addTileObject(s, olLayer, name, url, type, extra={}){
+  const st=S[s], color=TC[st.tl.length%TC.length];
   const id=st.uid++;
-  st.tl.push({id,name,url,type,ll,vis:true,op:1,color});st.act=id;
-  rdrTiles(s); return id;
+  olLayer.setZIndex(10 + st.tl.length);
+  M[s].addLayer(olLayer);
+  st.tl.push({id, name, url, type, olLayer, vis:true, op:1, color, ...extra});
+  st.act=id;
+  rdrTiles(s);
+  return id;
 }
 
 // ══════════════════════════════════════════
 //  DRAG-TO-REORDER
 // ══════════════════════════════════════════
-function syncZ(s){const st=S[s];st.tl.forEach(l=>{if(l.vis)l.ll.bringToFront();});st.gx.forEach(t=>t.lg.bringToFront());st.mm.forEach(x=>x.lg.bringToFront());}
+function syncZ(s){
+  const st=S[s];
+  st.tl.forEach((l,idx)=>l.olLayer.setZIndex(10+idx));
+  st.mm.forEach((x,idx)=>x.olLayer.setZIndex(1500+idx));
+  st.gx.forEach((t,idx)=>t.olLayer.setZIndex(2000+idx));
+}
 (function(){
   let drag=false,sid=null,ss=null,ghost=null,ox=0,oy=0,lt=null;
   function clr(){document.querySelectorAll('.dot,.dob').forEach(el=>el.classList.remove('dot','dob'));}
@@ -798,71 +1009,122 @@ function addXYZ(s){
   const raw=document.getElementById('xyzUrl-'+s).value.trim();
   let nm=document.getElementById('xyzNm-'+s).value.trim();
   if(!raw){toast('請輸入 URL','err');return;}
-  const url=nXYZ(raw);
+  let url=nXYZ(raw);
   if(!url.includes('{x}')||!url.includes('{y}')||!url.includes('{z}')){toast('URL 需含{x}{y}{z}','err');return;}
   if(!nm)nm='圖層 '+S[s].uid;
-  const o={};
-  if(url.includes('{s}')){if(/google/.test(url))o.subdomains=['0','1','2','3'];else if(/tianditu/.test(url))o.subdomains=['0','1','2','3','4','5','6','7'];else o.subdomains=['a','b','c'];}
-  addTile(s,url,nm,'xyz',o);
+  if(url.includes('{s}')){
+    if(/google\.com/.test(url)) url=url.replace('{s}','{0-3}');
+    else if(/tianditu/.test(url)) url=url.replace('{s}','{0-7}');
+    else url=url.replace('{s}','{a-c}');
+  }
+  const olLayer=new ol.layer.Tile({
+    source:new ol.source.XYZ({
+      url:url,
+      crossOrigin:'anonymous',
+      maxZoom:20
+    })
+  });
+  addTileObject(s, olLayer, nm, url, 'xyz', { crsLabel:'EPSG:3857' });
   document.getElementById('xyzUrl-'+s).value=''; document.getElementById('xyzNm-'+s).value='';
   toast('✓ 已加入：'+nm,'ok'); hAdd('xyz',s,url);
 }
 
 // ══════════════════════════════════════════
-//  WMTS
+//  WMTS (OpenLayers 原生 GetCapabilities 解析 + 自動重投影)
 // ══════════════════════════════════════════
-function gtxt(el,tag){const n=el.querySelector(tag);return n?n.textContent.trim():'';}
-function parseCap(xml){
-  const doc=new DOMParser().parseFromString(xml,'text/xml'),layers=[];
-  doc.querySelectorAll('Layer').forEach(ly=>{
-    const id=gtxt(ly,'Identifier')||gtxt(ly,'ows\\:Identifier');if(!id)return;
-    const title=gtxt(ly,'Title')||gtxt(ly,'ows\\:Title')||id;
-    const fmts=[...ly.querySelectorAll('Format')].map(f=>f.textContent.trim());
-    const tms=[...ly.querySelectorAll('TileMatrixSetLink')].map(t=>gtxt(t,'TileMatrixSet')||gtxt(t,'ows\\:TileMatrixSet'));
-    const styles=[...ly.querySelectorAll('Style')].map(st=>gtxt(st,'Identifier')||gtxt(st,'ows\\:Identifier'));
-    let bbox=null;
-    const be=ly.querySelector('WGS84BoundingBox')||ly.querySelector('BoundingBox');
-    if(be){const lc=gtxt(be,'LowerCorner'),uc=gtxt(be,'UpperCorner');if(lc&&uc){const[x0,y0]=lc.split(' ').map(Number),[x1,y1]=uc.split(' ').map(Number);bbox=[[y0,x0],[y1,x1]];}}
-    layers.push({id,title,fmts,tms,styles,bbox});
+function normalizeCrsCode(rawCrs){
+  if(!rawCrs) return 'EPSG:3857';
+  const upper=rawCrs.toUpperCase();
+  if(upper.includes('3857')||upper.includes('900913')) return 'EPSG:3857';
+  if(upper.includes('4326')||upper.includes('CRS84')) return 'EPSG:4326';
+  const m=upper.match(/EPSG[:/]+(\d+)/);
+  return m ? `EPSG:${m[1]}` : rawCrs;
+}
+
+function sanitizeWmtsXmlForOL(xmlText){
+  const doc=new DOMParser().parseFromString(xmlText,'text/xml');
+  const getVal=(el,localName)=>{
+    for(const c of el.children){ if(c.localName===localName) return c.textContent.trim(); }
+    return '';
+  };
+  [...doc.getElementsByTagName('*')].filter(el=>el.localName==='TileMatrixSet').forEach(tms=>{
+    const crs=getVal(tms,'SupportedCRS').toUpperCase();
+    const is4326=crs.includes('4326')&&!crs.includes('CRS84');
+    if(!is4326) return;
+    [...tms.getElementsByTagName('*')].filter(el=>el.localName==='TopLeftCorner').forEach(tlc=>{
+      const parts=tlc.textContent.trim().split(/\s+/).map(Number);
+      if(parts.length===2 && Math.abs(parts[0])>90 && Math.abs(parts[1])<=90){
+        tlc.textContent=`${parts[1]} ${parts[0]}`;
+      }
+    });
   });
-  const ru={};doc.querySelectorAll('ResourceURL').forEach(r=>{const l=r.closest('Layer');if(!l)return;const id=gtxt(l,'Identifier')||gtxt(l,'ows\\:Identifier');if(!ru[id])ru[id]=r.getAttribute('template');});
-  const op=doc.querySelector('OperationsMetadata Operation[name="GetTile"]')||doc.querySelector('Operation[name="GetTile"]');
-  let kv='';if(op){const g=op.querySelector('Get');if(g)kv=g.getAttribute('xlink:href')||'';}
-  return{layers,ru,kv};
+  return new XMLSerializer().serializeToString(doc);
 }
-function bWMTS(bu,lid,sty,tms,fmt){
-  const url=bu.split('?')[0].replace(/\/+$/,'');
-  if(url.includes('{TileMatrix}')||url.includes('{z}'))return url;
-  return`${url}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${encodeURIComponent(lid)}&STYLE=${encodeURIComponent(sty||'default')}&TILEMATRIXSET=${encodeURIComponent(tms||'GoogleMapsCompatible')}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=${encodeURIComponent(fmt||'image/png')}`;
+
+function parseWMTSMetadata(xmlText){
+  const xml=new DOMParser().parseFromString(xmlText,'text/xml');
+  const getVal=(el,localName)=>{
+    for(const child of el.children){ if(child.localName===localName) return child.textContent.trim(); }
+    return '';
+  };
+  const tmsCrsMap={};
+  [...xml.getElementsByTagName('*')].filter(el=>el.localName==='TileMatrixSet').forEach(tmsEl=>{
+    const id=getVal(tmsEl,'Identifier');
+    const crs=getVal(tmsEl,'SupportedCRS');
+    if(id) tmsCrsMap[id]=normalizeCrsCode(crs);
+  });
+
+  const layers=[];
+  [...xml.getElementsByTagName('*')].filter(el=>el.localName==='Layer').forEach(layer=>{
+    const id=getVal(layer,'Identifier');
+    if(!id) return;
+    const title=getVal(layer,'Title')||id;
+    const tmsLinks=[...layer.getElementsByTagName('*')]
+      .filter(c=>c.localName==='TileMatrixSet')
+      .map(t=>t.textContent.trim());
+
+    let bbox4326=null;
+    const bboxEl=[...layer.children].find(c=>c.localName==='WGS84BoundingBox'||c.localName==='BoundingBox');
+    if(bboxEl){
+      const lc=getVal(bboxEl,'LowerCorner'), uc=getVal(bboxEl,'UpperCorner');
+      if(lc&&uc){
+        const [a0,b0]=lc.split(/\s+/).map(Number);
+        const [a1,b1]=uc.split(/\s+/).map(Number);
+        if(Math.abs(a0)>90||Math.abs(a1)>90) bbox4326=[a0,b0,a1,b1];
+        else if(Math.abs(b0)>90||Math.abs(b1)>90) bbox4326=[b0,a0,b1,a1];
+        else bbox4326=[a0,b0,a1,b1];
+      }
+    }
+    layers.push({id,title,tmsLinks,bbox4326});
+  });
+  return {layers,tmsCrsMap};
 }
-async function fetchCap(url) {
-  // 1. 先嘗試直接連線（支援 CORS 的伺服器可省下一次代理請求）
-  try {
-    const r = await fetch(url, { mode: 'cors', signal: AbortSignal.timeout(8000) });
-    if (r.ok) return await r.text();
-  } catch (_) {}
 
-  // 2. 改走你自己的 Cloudflare Worker 代理
-  const enc = encodeURIComponent(url);
-  const myWorkerUrl = `https://wmts-cors-proxy.cnliang61.workers.dev/?url=${enc}`;
-
-  const r = await fetch(myWorkerUrl, { signal: AbortSignal.timeout(12000) });
-  if (r.ok) {
-    return await r.text();
-  }
-
+async function fetchCap(url){
+  try{
+    const r=await fetch(url,{mode:'cors',signal:AbortSignal.timeout(8000)});
+    if(r.ok) return await r.text();
+  }catch(_){}
+  const enc=encodeURIComponent(url);
+  const myWorkerUrl=`https://wmts-cors-proxy.cnliang61.workers.dev/?url=${enc}`;
+  const r=await fetch(myWorkerUrl,{signal:AbortSignal.timeout(12000)});
+  if(r.ok) return await r.text();
   throw new Error(`無法取得 Capabilities (HTTP ${r.status})`);
 }
+
 async function loadWMTS(s){
   const url=document.getElementById('wmtsUrl-'+s).value.trim();
   if(!url){toast('請輸入 WMTS 網址','err');return;}
   const cu=url.includes('?')?(url.toLowerCase().includes('getcapabilities')?url:url+'&SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0'):url+'?SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0';
   toast('正在解析…');
   try{
-    const xml=await fetchCap(cu);
-    const{layers,ru,kv}=parseCap(xml);
-    if(!layers.length)throw new Error('未找到圖層');
-    S[s].wa=layers; S[s].wm={bu:url,ru,kv};
+    const rawXml=await fetchCap(cu);
+    const cleanXml=sanitizeWmtsXmlForOL(rawXml);
+    const parser=new ol.format.WMTSCapabilities();
+    const capsObj=parser.read(cleanXml);
+    const {layers,tmsCrsMap}=parseWMTSMetadata(cleanXml);
+    if(!layers.length) throw new Error('未找到圖層');
+    S[s].wa=layers; S[s].wm={bu:url,capsObj,tmsCrsMap};
     document.getElementById('wc-'+s).textContent=layers.length;
     updWMTS(s); hAdd('wmts',s,url); toast('✓ 解析完成：'+layers.length+'圖層','ok');
   }catch(err){
@@ -870,29 +1132,55 @@ async function loadWMTS(s){
     document.getElementById('wpl-'+s).innerHTML=`<div class="wempty" style="color:var(--danger)">⚠️ ${err.message}</div>`;
   }
 }
+
 function updWMTS(s){
   const list=document.getElementById('wpl-'+s),st=S[s];
   if(!st.wa.length){list.innerHTML='<div class="wempty">請解析 WMTS</div>';return;}
   list.innerHTML='';
   st.wa.forEach(ly=>{
-    const added=st.tl.some(l=>l.url&&l.url.includes(ly.id));
+    const added=st.tl.some(l=>l.layerId===ly.id && l.type==='wmts');
     const item=document.createElement('div'); item.className='wpi'+(added?' added':'');
     item.innerHTML=`<div class="wpnm" title="${ly.id}">${ly.title}</div><div class="wpadd">${added?'✓':'＋'}</div>`;
-    if(!added)item.onclick=()=>addWMTS(s,ly);
+    if(!added) item.onclick=()=>addWMTS(s,ly);
     list.appendChild(item);
   });
 }
+
 function addWMTS(s,ly){
-  const sty=ly.styles[0]||'default';
-  const tms=ly.tms.find(t=>/GoogleMapsCompatible|3857|900913/i.test(t))||ly.tms[0]||'GoogleMapsCompatible';
-  const fmt=ly.fmts.find(f=>f.includes('png')||f.includes('jpeg'))||ly.fmts[0]||'image/png';
-  const{bu,ru,kv}=S[s].wm;
-  let url;
-  if(ru[ly.id]){url=ru[ly.id].replace('{TileMatrix}','{z}').replace('{TileRow}','{y}').replace('{TileCol}','{x}').replace('{Style}',sty).replace('{TileMatrixSet}',tms);}
-  else{url=bWMTS(kv||bu,ly.id,sty,tms,fmt);}
-  addTile(s,url,ly.title,'wmts');
-  if(ly.bbox){try{M[s].fitBounds(ly.bbox);}catch(_){}}
-  updWMTS(s); toast('✓ 已加入：'+ly.title,'ok');
+  const {bu,capsObj,tmsCrsMap}=S[s].wm;
+  const preferredTms=ly.tmsLinks.find(t=>/GoogleMapsCompatible|3857|900913/i.test(t)) || ly.tmsLinks[0];
+  const options=ol.source.WMTS.optionsFromCapabilities(capsObj,{
+    layer:ly.id,
+    matrixSet:preferredTms
+  });
+  if(!options){
+    toast(`無法建立 WMTS 圖層規格：${ly.title}`,'err');
+    return;
+  }
+  if((!options.urls||!options.urls.length)&&!options.url){
+    options.url=bu.split('?')[0];
+  }
+  options.crossOrigin='anonymous';
+
+  const source=new ol.source.WMTS(options);
+  const projCode=source.getProjection()?source.getProjection().getCode():(tmsCrsMap[preferredTms]||'EPSG:3857');
+  const olLayer=new ol.layer.Tile({ source:source });
+  const displayUrl=(options.urls&&options.urls[0])||options.url||bu;
+
+  addTileObject(s, olLayer, ly.title, displayUrl, 'wmts', {
+    layerId:ly.id,
+    crsLabel:projCode
+  });
+
+  if(ly.bbox4326 && Math.abs(ly.bbox4326[1])<=85 && Math.abs(ly.bbox4326[3])<=85){
+    try{
+      const ext3857=ol.proj.transformExtent(ly.bbox4326,'EPSG:4326','EPSG:3857');
+      sharedView.fit(ext3857,{padding:[30,30,30,30],maxZoom:16,duration:500});
+    }catch(_){}
+  }
+  updWMTS(s);
+  const reprojectNote=projCode!=='EPSG:3857'?`（已自動重投影 ${projCode} → 3857）`:'';
+  toast(`✓ 已加入：${ly.title}${reprojectNote}`,'ok');
 }
 
 // ══════════════════════════════════════════
@@ -902,6 +1190,23 @@ function dzO(e,s){e.preventDefault();document.getElementById('gpxdz-'+s).classLi
 function dzL(s){document.getElementById('gpxdz-'+s).classList.remove('over');}
 function dzD(e,s){e.preventDefault();dzL(s);const f=[...e.dataTransfer.files].filter(f=>f.name.toLowerCase().endsWith('.gpx'));if(!f.length){toast('請放入.gpx','err');return;}handleGpxFiles(f,s);}
 function handleGpxFiles(files,s){[...files].forEach(f=>{const r=new FileReader();r.onload=e=>pGPX(f.name,e.target.result,s);r.readAsText(f);});}
+
+function createCircleBadgeStyle(emoji, bgColor, radius){
+  return new ol.style.Style({
+    image:new ol.style.Circle({
+      radius:radius,
+      fill:new ol.style.Fill({color:bgColor}),
+      stroke:new ol.style.Stroke({color:'#ffffff',width:2})
+    }),
+    text:new ol.style.Text({
+      text:emoji,
+      font:'bold 10px "Noto Sans TC", sans-serif',
+      fill:new ol.style.Fill({color:emoji==='W'?'#000000':'#ffffff'}),
+      offsetY:0.5
+    })
+  });
+}
+
 function pGPX(fn,xml,s){
   const st=S[s];
   const doc=new DOMParser().parseFromString(xml,'text/xml');
@@ -913,17 +1218,69 @@ function pGPX(fn,xml,s){
   const wpts=[...doc.querySelectorAll('wpt')].map(w=>({lat:parseFloat(w.getAttribute('lat')),lon:parseFloat(w.getAttribute('lon')),name:w.querySelector('name')?.textContent?.trim()??'',ele:parseFloat(w.querySelector('ele')?.textContent??0)})).filter(p=>!isNaN(p.lat)&&!isNaN(p.lon));
   const allPts=segs.flat();
   if(!allPts.length&&!wpts.length){toast(`「${fn}」無有效點`,'err');return;}
-  const lg=L.layerGroup();
-  segs.forEach(seg=>{const ll=seg.map(p=>[p.lat,p.lon]);L.polyline(ll,{color:'#000',weight:5,opacity:.2,lineJoin:'round',lineCap:'round'}).addTo(lg);L.polyline(ll,{color:col,weight:3,opacity:.95,lineJoin:'round',lineCap:'round'}).addTo(lg);});
-  const mkI=(em,bg)=>L.divIcon({html:`<div style="width:20px;height:20px;border-radius:50%;background:${bg};border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.5)">${em}</div>`,className:'',iconSize:[20,20],iconAnchor:[10,10]});
-  if(allPts.length){const a=allPts[0],b=allPts[allPts.length-1];L.marker([a.lat,a.lon],{icon:mkI('▶','#22c55e'),zIndexOffset:2000}).bindPopup(gPop('▶起點',tn,a)).addTo(lg);if(a.lat!==b.lat||a.lon!==b.lon)L.marker([b.lat,b.lon],{icon:mkI('■','#ef4444'),zIndexOffset:2000}).bindPopup(gPop('■終點',tn,b)).addTo(lg);}
-  wpts.forEach(w=>{const ic=L.divIcon({html:`<div style="width:16px;height:16px;border-radius:50%;background:#ffd166;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#000">W</div>`,className:'',iconSize:[16,16],iconAnchor:[8,8]});L.marker([w.lat,w.lon],{icon:ic,zIndexOffset:1900}).bindPopup(`<div class="gpx-pop-title">📍${w.name||'航點'}</div>`).addTo(lg);});
-  lg.addTo(M[s]);
-  const stats=cStats(allPts),allLL=[...allPts.map(p=>[p.lat,p.lon]),...wpts.map(p=>[p.lat,p.lon])];
-  const bounds=allLL.length?L.latLngBounds(allLL):null;
+
+  const vectorSource=new ol.source.Vector();
+
+  segs.forEach(seg=>{
+    const coords=seg.map(p=>ol.proj.fromLonLat([p.lon,p.lat]));
+    const lineGeom=new ol.geom.LineString(coords);
+
+    const shadowFeat=new ol.Feature({geometry:lineGeom});
+    shadowFeat.setStyle(new ol.style.Style({
+      stroke:new ol.style.Stroke({color:'rgba(0,0,0,0.25)',width:5,lineCap:'round',lineJoin:'round'})
+    }));
+
+    const lineFeat=new ol.Feature({geometry:lineGeom});
+    lineFeat.setStyle(new ol.style.Style({
+      stroke:new ol.style.Stroke({color:col,width:3,lineCap:'round',lineJoin:'round'})
+    }));
+
+    vectorSource.addFeatures([shadowFeat,lineFeat]);
+  });
+
+  if(allPts.length){
+    const a=allPts[0],b=allPts[allPts.length-1];
+    const startFeat=new ol.Feature({
+      geometry:new ol.geom.Point(ol.proj.fromLonLat([a.lon,a.lat])),
+      popupHtml:gPop('▶起點',tn,a)
+    });
+    startFeat.setStyle(createCircleBadgeStyle('▶','#22c55e',10));
+    vectorSource.addFeature(startFeat);
+
+    if(a.lat!==b.lat||a.lon!==b.lon){
+      const endFeat=new ol.Feature({
+        geometry:new ol.geom.Point(ol.proj.fromLonLat([b.lon,b.lat])),
+        popupHtml:gPop('■終點',tn,b)
+      });
+      endFeat.setStyle(createCircleBadgeStyle('■','#ef4444',10));
+      vectorSource.addFeature(endFeat);
+    }
+  }
+
+  wpts.forEach(w=>{
+    const wptFeat=new ol.Feature({
+      geometry:new ol.geom.Point(ol.proj.fromLonLat([w.lon,w.lat])),
+      popupHtml:`<div class="gpx-pop-title">📍${w.name||'航點'}</div>`
+    });
+    wptFeat.setStyle(createCircleBadgeStyle('W','#ffd166',8));
+    vectorSource.addFeature(wptFeat);
+  });
+
+  const olLayer=new ol.layer.Vector({
+    source:vectorSource,
+    zIndex:2000
+  });
+  olLayer.set('interactive',true);
+  M[s].addLayer(olLayer);
+
+  const stats=cStats(allPts);
+  const extent=vectorSource.getExtent();
   const id='gpx-'+Date.now()+'-'+Math.random().toString(36).slice(2,6);
-  st.gx.push({id,name:tn,color:col,lg,stats,bounds});
-  rdrGPX(s); if(bounds)M[s].fitBounds(bounds,{padding:[30,30]});
+  st.gx.push({id,name:tn,color:col,olLayer,stats,extent});
+  rdrGPX(s);
+  if(extent && !ol.extent.isEmpty(extent)){
+    sharedView.fit(extent,{padding:[30,30,30,30],duration:400});
+  }
   toast(`✓ GPX：${tn}（${stats.d}km）`,'ok');
 }
 function gPop(lbl,tn,pt){return`<div class="gpx-pop-title">${lbl}</div><div class="gpx-pop-row"><span class="gpx-pop-key">軌跡</span><span class="gpx-pop-val">${tn}</span></div>${pt.ele?`<div class="gpx-pop-row"><span class="gpx-pop-key">海拔</span><span class="gpx-pop-val">${pt.ele.toFixed(0)}m</span></div>`:''}${pt.time?`<div class="gpx-pop-row"><span class="gpx-pop-key">時間</span><span class="gpx-pop-val">${fmtT(pt.time)}</span></div>`:''}`;
@@ -944,8 +1301,8 @@ function rdrGPX(s){
     list.appendChild(c);
   });
 }
-function fitGPX(s,id){const t=S[s].gx.find(t=>t.id===id);if(t?.bounds)M[s].fitBounds(t.bounds,{padding:[30,30]});}
-function rmGPX(s,id){const st=S[s],i=st.gx.findIndex(t=>t.id===id);if(i===-1)return;M[s].removeLayer(st.gx[i].lg);st.gx.splice(i,1);rdrGPX(s);toast('GPX已移除');}
+function fitGPX(s,id){const t=S[s].gx.find(t=>t.id===id);if(t?.extent && !ol.extent.isEmpty(t.extent))sharedView.fit(t.extent,{padding:[30,30,30,30],duration:400});}
+function rmGPX(s,id){const st=S[s],i=st.gx.findIndex(t=>t.id===id);if(i===-1)return;M[s].removeLayer(st.gx[i].olLayer);st.gx.splice(i,1);rdrGPX(s);toast('GPX已移除');}
 
 // ══════════════════════════════════════════
 //  SIDEBAR RESIZERS
@@ -954,15 +1311,14 @@ function rmGPX(s,id){const st=S[s],i=st.gx.findIndex(t=>t.id===id);if(i===-1)ret
   const sb=document.getElementById('sb-'+s),rz=document.getElementById('rz-'+s);
   let drag=false,sx=0,sw=0;
   rz.addEventListener('mousedown',e=>{drag=true;sx=e.clientX;sw=sb.offsetWidth;rz.classList.add('drag');document.body.style.cssText='cursor:col-resize;user-select:none';e.preventDefault();e.stopPropagation();});
-  document.addEventListener('mousemove',e=>{if(!drag)return;const d=s==='L'?e.clientX-sx:sx-e.clientX;sb.style.width=Math.min(480,Math.max(100,sw+d))+'px';M[s].invalidateSize();setTimeout(()=>applySplit(splitPct),0);});
-  document.addEventListener('mouseup',()=>{if(!drag)return;drag=false;rz.classList.remove('drag');document.body.style.cssText='';M[s].invalidateSize();applySplit(splitPct);});
+  document.addEventListener('mousemove',e=>{if(!drag)return;const d=s==='L'?e.clientX-sx:sx-e.clientX;sb.style.width=Math.min(480,Math.max(100,sw+d))+'px';M[s].updateSize();setTimeout(()=>applySplit(splitPct),0);});
+  document.addEventListener('mouseup',()=>{if(!drag)return;drag=false;rz.classList.remove('drag');document.body.style.cssText='';M[s].updateSize();applySplit(splitPct);});
 });
 
 // ══════════════════════════════════════════
 //  URL HISTORY
 // ══════════════════════════════════════════
 const HMAX=10;
-// WMTS/XYZ 歷史：左右共用同一份（key 不含 side）
 function hKey(t){return`mvp_h_${t}`;}
 function hLoad(t){try{return JSON.parse(localStorage.getItem(hKey(t))||'[]');}catch{return[];}}
 function hSave(t,l){try{localStorage.setItem(hKey(t),JSON.stringify(l));}catch{}}
@@ -980,7 +1336,6 @@ function rdrHDrop(t,s){
     dl.addEventListener('click',e=>{
       e.stopPropagation();
       hDel(t,url);
-      // 刷新兩側 dropdown（共用資料）
       ['L','R'].forEach(side=>{
         const other=document.getElementById('hd-'+side+'-'+t);
         if(other&&other.classList.contains('open')) rdrHDrop(t,side);
@@ -1005,7 +1360,6 @@ function rdrHDrop(t,s){
   cr.appendChild(cb);dd.appendChild(cr);
 }
 function positionDrop(dd, btn) {
-  // Align to the .uhw wrapper (the full input box), not just the button
   const wrap = btn.closest('.uhw') || btn;
   const r = wrap.getBoundingClientRect();
   dd.style.top   = (r.bottom + 3) + 'px';
@@ -1121,25 +1475,98 @@ function pKML(s,kml,nm,src){
   const doc=new DOMParser().parseFromString(kml,'text/xml');
   if(doc.querySelector('parsererror')){toast('KML格式錯誤','err');return;}
   const col=MC[st.mci%MC.length]; st.mci++;
-  const lg=L.layerGroup(); const all=[];
+
+  const vectorSource=new ol.source.Vector();
+  let featureCount=0;
+
   doc.querySelectorAll('Placemark').forEach(pm=>{
     const pn=pm.querySelector('name')?.textContent?.trim()||'';
     const pd=pm.querySelector('description')?.textContent?.trim()||'';
-    const pop=`<div style="font-weight:700;margin-bottom:3px">${pn}</div>${pd?`<div style="font-size:11px;color:var(--muted)">${pd}</div>`:''}`;
+    const pop=`<div style="font-weight:700;margin-bottom:3px;padding-right:14px">${pn}</div>${pd?`<div style="font-size:11px;color:var(--muted)">${pd}</div>`:''}`;
     let pc=col;
     const su=pm.querySelector('styleUrl')?.textContent?.trim().replace('#','');
-    if(su){const se=doc.querySelector(`Style[id="${su}"] IconStyle color,Style[id="${su}"] LineStyle color`);if(se){const c=se.textContent.trim();if(c.length===8){const r=parseInt(c.slice(6,8),16),g=parseInt(c.slice(4,6),16),b=parseInt(c.slice(2,4),16);pc=`rgb(${r},${g},${b})`;}}  }
+    if(su){
+      const se=doc.querySelector(`Style[id="${su}"] IconStyle color,Style[id="${su}"] LineStyle color,Style[id="${su}"] PolyStyle color`);
+      if(se){
+        const c=se.textContent.trim();
+        if(c.length===8){
+          const r=parseInt(c.slice(6,8),16),g=parseInt(c.slice(4,6),16),b=parseInt(c.slice(2,4),16);
+          pc=`rgb(${r},${g},${b})`;
+        }
+      }
+    }
+
     const pt=pm.querySelector('Point coordinates');
-    if(pt){const[lng,lat]=pt.textContent.trim().split(',').map(Number);if(!isNaN(lat)&&!isNaN(lng)){all.push([lat,lng]);const ic=L.divIcon({html:`<div style="width:18px;height:18px;border-radius:50%;background:${pc};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:9px">📍</div>`,className:'',iconSize:[18,18],iconAnchor:[9,9]});L.marker([lat,lng],{icon:ic,zIndexOffset:1500}).bindPopup(pop).addTo(lg);}}
-    pm.querySelectorAll('LineString coordinates').forEach(cs=>{const lls=cs.textContent.trim().split(/\s+/).map(c=>{const[lo,la]=c.split(',').map(Number);return(!isNaN(la)&&!isNaN(lo))?[la,lo]:null;}).filter(Boolean);if(lls.length>1){all.push(...lls);L.polyline(lls,{color:'#000',weight:4,opacity:.2}).addTo(lg);L.polyline(lls,{color:pc,weight:2.5,opacity:.9}).addTo(lg);}});
-    pm.querySelectorAll('Polygon outerBoundaryIs LinearRing coordinates').forEach(cs=>{const lls=cs.textContent.trim().split(/\s+/).map(c=>{const[lo,la]=c.split(',').map(Number);return(!isNaN(la)&&!isNaN(lo))?[la,lo]:null;}).filter(Boolean);if(lls.length>2){all.push(...lls);L.polygon(lls,{color:pc,weight:2,opacity:.85,fillOpacity:.2,fillColor:pc}).bindPopup(pop).addTo(lg);}});
+    if(pt){
+      const[lng,lat]=pt.textContent.trim().split(',').map(Number);
+      if(!isNaN(lat)&&!isNaN(lng)){
+        const feat=new ol.Feature({
+          geometry:new ol.geom.Point(ol.proj.fromLonLat([lng,lat])),
+          popupHtml:pop
+        });
+        feat.setStyle(createCircleBadgeStyle('📍',pc,9));
+        vectorSource.addFeature(feat);
+        featureCount++;
+      }
+    }
+
+    pm.querySelectorAll('LineString coordinates').forEach(cs=>{
+      const coords=cs.textContent.trim().split(/\s+/).map(c=>{
+        const[lo,la]=c.split(',').map(Number);
+        return (!isNaN(la)&&!isNaN(lo))?ol.proj.fromLonLat([lo,la]):null;
+      }).filter(Boolean);
+      if(coords.length>1){
+        const feat=new ol.Feature({
+          geometry:new ol.geom.LineString(coords),
+          popupHtml:pop
+        });
+        feat.setStyle([
+          new ol.style.Style({stroke:new ol.style.Stroke({color:'rgba(0,0,0,0.2)',width:4})}),
+          new ol.style.Style({stroke:new ol.style.Stroke({color:pc,width:2.5})})
+        ]);
+        vectorSource.addFeature(feat);
+        featureCount+=coords.length;
+      }
+    });
+
+    pm.querySelectorAll('Polygon outerBoundaryIs LinearRing coordinates').forEach(cs=>{
+      const coords=cs.textContent.trim().split(/\s+/).map(c=>{
+        const[lo,la]=c.split(',').map(Number);
+        return (!isNaN(la)&&!isNaN(lo))?ol.proj.fromLonLat([lo,la]):null;
+      }).filter(Boolean);
+      if(coords.length>2){
+        const fillRgba=pc.startsWith('rgb(')
+          ? pc.replace('rgb(','rgba(').replace(')',', 0.2)')
+          : 'rgba(52, 168, 83, 0.2)';
+        const feat=new ol.Feature({
+          geometry:new ol.geom.Polygon([coords]),
+          popupHtml:pop
+        });
+        feat.setStyle(new ol.style.Style({
+          stroke:new ol.style.Stroke({color:pc,width:2}),
+          fill:new ol.style.Fill({color:fillRgba})
+        }));
+        vectorSource.addFeature(feat);
+        featureCount+=coords.length;
+      }
+    });
   });
-  lg.addTo(M[s]);
-  const bounds=all.length?L.latLngBounds(all):null;
+
+  const olLayer=new ol.layer.Vector({
+    source:vectorSource,
+    zIndex:1500
+  });
+  olLayer.set('interactive',true);
+  M[s].addLayer(olLayer);
+
+  const extent=vectorSource.getExtent();
   const id='mm-'+Date.now()+'-'+Math.random().toString(36).slice(2,6);
-  st.mm.push({id,name:nm,url:src,color:col,lg,bounds});
-  rdrMM(s); if(bounds)M[s].fitBounds(bounds,{padding:[30,30]});
-  toast(`✓ My Maps：${nm}（${all.length}點）`,'ok');
+  st.mm.push({id,name:nm,url:src,color:col,olLayer,extent});
+  rdrMM(s);
+  if(extent && !ol.extent.isEmpty(extent)){
+    sharedView.fit(extent,{padding:[30,30,30,30],duration:400});
+  }
+  toast(`✓ My Maps：${nm}（${featureCount}點）`,'ok');
 }
 function rdrMM(s){
   const st=S[s],list=document.getElementById('mml-'+s);
@@ -1154,16 +1581,18 @@ function rdrMM(s){
     list.appendChild(c);
   });
 }
-function fitMM(s,id){const m=S[s].mm.find(x=>x.id===id);if(m?.bounds)M[s].fitBounds(m.bounds,{padding:[30,30]});}
-function rmMM(s,id){const st=S[s],i=st.mm.findIndex(x=>x.id===id);if(i===-1)return;M[s].removeLayer(st.mm[i].lg);st.mm.splice(i,1);rdrMM(s);toast('My Maps已移除');}
+function fitMM(s,id){const m=S[s].mm.find(x=>x.id===id);if(m?.extent && !ol.extent.isEmpty(m.extent))sharedView.fit(m.extent,{padding:[30,30,30,30],duration:400});}
+function rmMM(s,id){const st=S[s],i=st.mm.findIndex(x=>x.id===id);if(i===-1)return;M[s].removeLayer(st.mm[i].olLayer);st.mm.splice(i,1);rdrMM(s);toast('My Maps已移除');}
 
 // ══════════════════════════════════════════
-//  WMS
+//  WMS (支援自動選擇支援的坐標系並即時重投影)
 // ══════════════════════════════════════════
 function parseWMSCap(xmlText){
   const xml=new DOMParser().parseFromString(xmlText,'text/xml');
   if(xml.querySelector('parsererror'))throw new Error('XML 解析失敗');
   const layers=[];
+  const serviceVer=xml.documentElement.getAttribute('version')||'1.1.1';
+
   function extract(node,inheritedCRS){
     const allCRS=[...(inheritedCRS||[])];
     node.querySelectorAll(':scope > CRS, :scope > SRS').forEach(n=>allCRS.push(n.textContent.trim()));
@@ -1171,42 +1600,64 @@ function parseWMSCap(xmlText){
       const name=layer.querySelector(':scope > Name')?.textContent.trim()||'';
       const title=layer.querySelector(':scope > Title')?.textContent.trim()||name||'(無名稱)';
       const abs=layer.querySelector(':scope > Abstract')?.textContent.trim()||'';
-      let bbox=null;
+      let bbox4326=null;
+      let nativeExtent=null;
+
       const llbb=layer.querySelector(':scope > LatLonBoundingBox, :scope > EX_GeographicBoundingBox');
       if(llbb){
         const minx=parseFloat(llbb.getAttribute('minx')??llbb.querySelector('westBoundLongitude')?.textContent);
         const miny=parseFloat(llbb.getAttribute('miny')??llbb.querySelector('southBoundLatitude')?.textContent);
         const maxx=parseFloat(llbb.getAttribute('maxx')??llbb.querySelector('eastBoundLongitude')?.textContent);
         const maxy=parseFloat(llbb.getAttribute('maxy')??llbb.querySelector('northBoundLatitude')?.textContent);
-        if(!isNaN(minx)&&!isNaN(miny)&&!isNaN(maxx)&&!isNaN(maxy))bbox=[[miny,minx],[maxy,maxx]];
+        if(!isNaN(minx)&&!isNaN(miny)&&!isNaN(maxx)&&!isNaN(maxy)) bbox4326=[minx,miny,maxx,maxy];
       }
+
+      if(!bbox4326){
+        for(const bb of layer.querySelectorAll(':scope > BoundingBox')){
+          const crsAttr=normalizeCrsCode(bb.getAttribute('CRS')||bb.getAttribute('SRS')||'');
+          const minx=parseFloat(bb.getAttribute('minx'));
+          const miny=parseFloat(bb.getAttribute('miny'));
+          const maxx=parseFloat(bb.getAttribute('maxx'));
+          const maxy=parseFloat(bb.getAttribute('maxy'));
+          if(crsAttr && ol.proj.get(crsAttr) && !isNaN(minx) && !isNaN(miny) && !isNaN(maxx) && !isNaN(maxy)){
+            const rawExt=(serviceVer==='1.3.0' && crsAttr==='EPSG:4326')
+              ? [miny,minx,maxy,maxx]
+              : [minx,miny,maxx,maxy];
+            nativeExtent={crs:crsAttr,extent:rawExt};
+            break;
+          }
+        }
+      }
+
       const styles=[...layer.querySelectorAll(':scope > Style > Name')].map(s=>s.textContent.trim());
-      if(name)layers.push({name,title,abs,bbox,styles,crs:allCRS});
+      if(name) layers.push({name,title,abs,bbox4326,nativeExtent,styles,crs:allCRS,version:serviceVer});
       extract(layer,allCRS);
     });
   }
   const root=xml.querySelector('Layer')||xml.querySelector('Capability > Layer');
-  if(root)extract(root,[]);
+  if(root) extract(root,[]);
   return layers;
 }
+
 async function fetchWMSCap(url){
   const capUrl=url.split('?')[0]+'?SERVICE=WMS&REQUEST=GetCapabilities';
   try{const r=await fetch(capUrl,{mode:'cors',signal:AbortSignal.timeout(8000)});if(r.ok)return await r.text();}catch(_){}
-  const myWorkerUrl = `https://wmts-cors-proxy.cnliang61.workers.dev/?url=${encodeURIComponent(capUrl)}`;
-  const r = await fetch(myWorkerUrl, { signal: AbortSignal.timeout(12000) });
-  if (r.ok) return await r.text();
+  const myWorkerUrl=`https://wmts-cors-proxy.cnliang61.workers.dev/?url=${encodeURIComponent(capUrl)}`;
+  const r=await fetch(myWorkerUrl,{signal:AbortSignal.timeout(12000)});
+  if(r.ok) return await r.text();
   throw new Error(`無法取得 WMS Capabilities (HTTP ${r.status})`);
 }
+
 async function loadWMS(s){
   const url=document.getElementById('wmsUrl-'+s).value.trim();
   if(!url){toast('請輸入 WMS 網址','err');return;}
-  const btn=document.querySelector('#iz-'+s+'-wms .bar-btn');
+  const btn=document.querySelector(`#iz-${s}-wms .bar-btn`);
   const ot=btn.textContent; btn.textContent='解析中…'; btn.disabled=true;
   toast('正在解析 WMS…');
   try{
     const xmlText=await fetchWMSCap(url);
     const layers=parseWMSCap(xmlText);
-    if(!layers.length)throw new Error('未找到任何具名圖層');
+    if(!layers.length) throw new Error('未找到任何具名圖層');
     const st=S[s]; st.wmsA=layers; st.wmsMeta={baseUrl:url.split('?')[0]};
     document.getElementById('wmsc-'+s).textContent=layers.length;
     updWMS(s); hAdd('wms',s,url); toast('✓ 解析完成，共'+layers.length+'個圖層','ok');
@@ -1215,6 +1666,7 @@ async function loadWMS(s){
     document.getElementById('wmsl-'+s).innerHTML=`<div class="wempty" style="color:var(--danger)">⚠️ ${err.message}</div>`;
   }finally{btn.textContent=ot;btn.disabled=false;}
 }
+
 function updWMS(s){
   const list=document.getElementById('wmsl-'+s),st=S[s];
   if(!st.wmsA.length){list.innerHTML='<div class="wempty">請解析 WMS</div>';return;}
@@ -1223,31 +1675,72 @@ function updWMS(s){
     const added=st.wmsLyrs.some(l=>l.name===layer.name&&l.baseUrl===st.wmsMeta.baseUrl);
     const item=document.createElement('div'); item.className='wpi-wms'+(added?' added':'');
     item.innerHTML=`<div class="wpi-wms-nm"><div class="wpi-wms-title" title="${layer.title}">${layer.title}</div><div class="wpi-wms-id" title="${layer.name}">${layer.name}</div></div><div class="wpi-wms-add">${added?'✓':'＋'}</div>`;
-    if(!added)item.onclick=()=>addWMSLayer(s,layer);
+    if(!added) item.onclick=()=>addWMSLayer(s,layer);
     list.appendChild(item);
   });
 }
+
 function addWMSLayer(s,layer){
   const st=S[s];
   const baseUrl=st.wmsMeta.baseUrl;
   const style=layer.styles[0]||'';
-  const color=WC[st.wmsCI%WC.length]; st.wmsCI++;
-  const ll=L.tileLayer.wms(baseUrl,{
-    layers:layer.name,styles:style,
-    format:'image/png',transparent:true,
-    version:'1.1.1',attribution:layer.title,
-    maxZoom:20,opacity:1
-  }).addTo(M[s]);
-  st.gx.forEach(t=>t.lg.bringToFront());
-  st.mm.forEach(x=>x.lg.bringToFront());
-  const id=st.uid++;
-  st.tl.push({id,name:layer.title,type:'wms',ll,vis:true,op:1,color,
-              url:baseUrl+'?layers='+layer.name});
-  st.act=id;
+  const crsList=(layer.crs||[]).map(c=>c.toUpperCase());
+
+  let chosenProj='EPSG:3857';
+  const has3857=crsList.some(c=>c.includes('3857')||c.includes('900913'));
+  if(!has3857 && crsList.length>0){
+    const knownCodes=['EPSG:3067','EPSG:3826','EPSG:3825','EPSG:2326','EPSG:8433','EPSG:4326'];
+    const matched=knownCodes.find(code=>crsList.some(c=>c.includes(code.split(':')[1])));
+    if(matched && ol.proj.get(matched)){
+      chosenProj=matched;
+    }else{
+      for(const raw of crsList){
+        const norm=normalizeCrsCode(raw);
+        if(ol.proj.get(norm)){ chosenProj=norm; break; }
+      }
+    }
+  }
+
+  const wmsSource=new ol.source.TileWMS({
+    url:baseUrl,
+    projection:chosenProj,
+    params:{
+      'LAYERS':layer.name,
+      'STYLES':style,
+      'FORMAT':'image/png',
+      'TRANSPARENT':true,
+      'VERSION':layer.version||'1.1.1'
+    }
+  });
+
+  const olLayer=new ol.layer.Tile({
+    source:wmsSource
+  });
+
+  const id=addTileObject(s, olLayer, layer.title, baseUrl+'?layers='+layer.name, 'wms', {
+    layerName:layer.name,
+    baseUrl:baseUrl,
+    bbox4326:layer.bbox4326,
+    crsLabel:chosenProj
+  });
+
   st.wmsLyrs.push({id,name:layer.name,baseUrl});
-  rdrTiles(s); updWMS(s);
-  if(layer.bbox){try{M[s].fitBounds(layer.bbox);}catch(_){}}
-  toast('✓ 已加入 WMS：'+layer.title,'ok');
+  updWMS(s);
+
+  try{
+    let ext3857=null;
+    if(layer.bbox4326 && Math.abs(layer.bbox4326[1])<=85 && Math.abs(layer.bbox4326[3])<=85){
+      ext3857=ol.proj.transformExtent(layer.bbox4326,'EPSG:4326','EPSG:3857');
+    }else if(layer.nativeExtent){
+      ext3857=ol.proj.transformExtent(layer.nativeExtent.extent,layer.nativeExtent.crs,'EPSG:3857');
+    }
+    if(ext3857 && !ol.extent.isEmpty(ext3857)){
+      sharedView.fit(ext3857,{padding:[30,30,30,30],maxZoom:13,duration:500});
+    }
+  }catch(_){}
+
+  const reprojectNote=chosenProj!=='EPSG:3857'?`（已自動重投影 ${chosenProj} → 3857）`:'';
+  toast(`✓ 已加入 WMS：${layer.title}${reprojectNote}`,'ok');
 }
 
 // ── Init ─────────────────────────────────
