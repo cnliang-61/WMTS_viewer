@@ -942,7 +942,7 @@ function addXYZLayer() {
   const olLayer = new ol.layer.Tile({
     source: new ol.source.XYZ({
       url: url,
-      crossOrigin: 'anonymous',
+     // crossOrigin: 'anonymous', // ← 移除或註解這行，避免無 CORS 標頭的圖磚被擋掉
       maxZoom: 20
     })
   });
